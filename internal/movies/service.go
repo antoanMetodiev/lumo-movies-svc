@@ -26,12 +26,13 @@ func NewService(repo *Repository, gen *GenerateService) *Service {
 	return &Service{repo: repo, gen: gen}
 }
 
-// GetConcreteMovieDetails mirrors MovieService.getConcreteMovieDetails —
-// same "https://vidsrc.icu/embed/movie/" + id prefix, same full-entity
-// (cast/images/comments included) response shape as /get-movie-details.
+// GetConcreteMovieDetails mirrors MovieService.getConcreteMovieDetails's
+// response shape (cast/images/comments included) for /get-movie-details.
+// Looks the movie up by the trailing tmdb id in its video_url rather than
+// requiring an exact match against a reconstructed URL — see
+// FindByVideoURLSuffix.
 func (s *Service) GetConcreteMovieDetails(ctx context.Context, movieIDSuffix string) (*models.Movie, error) {
-	videoURL := "https://vidsrc.icu/embed/movie/" + movieIDSuffix
-	m, err := s.repo.FindByVideoURL(ctx, videoURL)
+	m, err := s.repo.FindByVideoURLSuffix(ctx, movieIDSuffix)
 	if err != nil {
 		return nil, err
 	}

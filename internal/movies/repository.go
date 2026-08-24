@@ -122,10 +122,37 @@ func (r *Repository) DiscoverMoviesCount(ctx context.Context, genre, year, actor
 	return count, err
 }
 
-// FindByVideoURL loads a movie's own columns (not its associations) —
-// mirrors MovieRepository.findByVideoURL.
+// FindByVideoURL loads a movie's own columns (not its associations) by an
+// exact video_url match — mirrors MovieRepository.findByVideoURL. Used for
+// dedup checks against a fully-known, freshly-constructed URL (generate.go,
+// trending/service.go); GetConcreteMovieDetails uses FindByVideoURLSuffix
+// instead since it only has the trailing id and exact match is too brittle
+// there.
 func (r *Repository) FindByVideoURL(ctx context.Context, videoURL string) (*models.Movie, error) {
 	row := r.pool.QueryRow(ctx, movieColumnsSQL+" FROM movies WHERE video_url = $1", videoURL)
+	m, err := scanMovie(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &m, nil
+}
+
+// FindByVideoURLSuffix loads a movie's own columns (not its associations) by
+// the trailing "/{tmdbId}" segment of its video_url, matching the same
+// trailing-id convention used everywhere else (extractTMDBMovieIDFromVideoURL,
+// the my-app frontend's parseMovieIdFromSlug) instead of requiring an exact,
+// byte-for-byte match against a reconstructed "https://vidsrc.icu/embed/movie/"
+// + id string. An exact-match lookup is brittle: any drift in the stored
+// video_url (different scheme, mirror domain, trailing slash) makes it
+// silently return zero rows and the endpoint 500 as "not found" even though
+// the movie clearly exists (e.g. it still shows up in search/discover).
+func (r *Repository) FindByVideoURLSuffix(ctx context.Context, tmdbIDSuffix string) (*models.Movie, error) {
+	row := r.pool.QueryRow(ctx,
+		movieColumnsSQL+" FROM movies WHERE right(video_url, length($1) + 1) = '/' || $1",
+		tmdbIDSuffix)
 	m, err := scanMovie(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

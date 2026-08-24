@@ -67,6 +67,62 @@ func TestFindByVideoURL_NotFound_ReturnsNilNotError(t *testing.T) {
 	}
 }
 
+// FindByVideoURLSuffix must still find the row when the stored video_url
+// doesn't exactly equal "https://vidsrc.icu/embed/movie/{id}" (e.g. a
+// different scheme or mirror domain) — this is the case GetMovieDetails
+// silently 500'd on before the exact-match FindByVideoURL was replaced with
+// this trailing-id lookup.
+func TestFindByVideoURLSuffix_MatchesOnTrailingID(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	m := newTestMovie("The Social Network", "https://vidsrc2.ru/embed/movie/37799")
+	if err := repo.InsertMovie(ctx, m, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	got, err := repo.FindByVideoURLSuffix(ctx, "37799")
+	if err != nil {
+		t.Fatalf("FindByVideoURLSuffix() error = %v", err)
+	}
+	if got == nil {
+		t.Fatal("FindByVideoURLSuffix() = nil, want the inserted movie despite the differing domain")
+	}
+	if got.Title != "The Social Network" {
+		t.Errorf("Title = %q, want %q", got.Title, "The Social Network")
+	}
+}
+
+func TestFindByVideoURLSuffix_DoesNotMatchOnPartialID(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	m := newTestMovie("Inception", "https://vidsrc.icu/embed/movie/27205")
+	if err := repo.InsertMovie(ctx, m, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	got, err := repo.FindByVideoURLSuffix(ctx, "7205")
+	if err != nil {
+		t.Fatalf("FindByVideoURLSuffix() error = %v, want nil error", err)
+	}
+	if got != nil {
+		t.Errorf("FindByVideoURLSuffix(%q) = %+v, want nil (must not match a numeric substring)", "7205", got)
+	}
+}
+
+func TestFindByVideoURLSuffix_NotFound_ReturnsNilNotError(t *testing.T) {
+	repo := newTestRepo(t)
+
+	got, err := repo.FindByVideoURLSuffix(context.Background(), "nonexistent")
+	if err != nil {
+		t.Fatalf("FindByVideoURLSuffix() error = %v, want nil error", err)
+	}
+	if got != nil {
+		t.Errorf("FindByVideoURLSuffix() = %+v, want nil", got)
+	}
+}
+
 func TestInsertMovie_WithTrailerURLsAndImages(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()
