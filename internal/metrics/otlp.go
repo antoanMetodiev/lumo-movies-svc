@@ -9,9 +9,11 @@ package metrics
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -21,11 +23,27 @@ import (
 // Start wires up an OTLP/HTTP metrics exporter pushing every 60s (matching
 // the Java services' management.otlp.metrics.export.step=60s), returning a
 // shutdown func to call on graceful exit. A no-op (nil shutdown, nil error)
-// when enabled is false — same as the Java side's export.enabled=false default.
+// when enabled is false — same as the Java side's export.enabled=false
+// default — but unlike a silent no-op, this logs exactly why, so "nothing
+// showed up in Grafana" is diagnosable straight from Render's log tab
+// instead of guessing.
 func Start(ctx context.Context, enabled bool, endpointURL, authHeader string) (func(context.Context) error, error) {
-	if !enabled || endpointURL == "" {
+	if !enabled {
+		log.Println("metrics: GRAFANA_OTLP_ENABLED is not \"true\" — OTLP export disabled")
 		return func(context.Context) error { return nil }, nil
 	}
+	if endpointURL == "" {
+		log.Println("metrics: GRAFANA_OTLP_ENABLED=true but GRAFANA_OTLP_ENDPOINT is empty — OTLP export disabled")
+		return func(context.Context) error { return nil }, nil
+	}
+
+	// The OTel SDK reports its own internal problems (a failed export, a
+	// bad response from the collector, ...) through this handler rather
+	// than returning an error anyone here would see — route it to the
+	// standard logger so those show up in Render's logs like everything else.
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
+		log.Printf("metrics: otel error: %v", err)
+	}))
 
 	exporter, err := otlpmetrichttp.New(ctx,
 		otlpmetrichttp.WithEndpointURL(endpointURL),
@@ -50,5 +68,6 @@ func Start(ctx context.Context, enabled bool, endpointURL, authHeader string) (f
 		return nil, err
 	}
 
+	log.Printf("metrics: pushing to %s every 60s as service_name=lumo-movies-svc", endpointURL)
 	return provider.Shutdown, nil
 }
