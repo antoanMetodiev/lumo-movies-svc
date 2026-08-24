@@ -35,6 +35,30 @@ func buildDSN(rawURL, username, password string) (string, error) {
 		}
 	}
 
+	// JDBC's own "ssl=true" query param (the driver's connection-property
+	// name) isn't something pgx understands as a connection option — pgconn
+	// forwards any query param it doesn't recognize straight through as a
+	// literal Postgres startup-packet parameter, and "ssl" is a reserved
+	// name there, which the server rejects outright (SQLSTATE 55P02). pgx's
+	// own equivalent is "sslmode" — translate one to the other, defaulting
+	// to "require" since Aiven's pg_hba.conf rejects unencrypted connections
+	// entirely regardless.
+	q := u.Query()
+	if sslVal := q.Get("ssl"); sslVal != "" {
+		q.Del("ssl")
+		if q.Get("sslmode") == "" {
+			if sslVal == "false" {
+				q.Set("sslmode", "disable")
+			} else {
+				q.Set("sslmode", "require")
+			}
+		}
+	}
+	if q.Get("sslmode") == "" {
+		q.Set("sslmode", "require")
+	}
+	u.RawQuery = q.Encode()
+
 	return u.String(), nil
 }
 
