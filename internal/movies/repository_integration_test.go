@@ -1,0 +1,528 @@
+package movies
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"lumo-movies-svc/internal/actors"
+	"lumo-movies-svc/internal/models"
+)
+
+func testStrp(s string) *string { return &s }
+
+func newTestMovie(title, videoURL string) *models.Movie {
+	return &models.Movie{
+		Title:        title,
+		PosterImgURL: "https://image.tmdb.org/p.jpg",
+		SearchTag:    title,
+		Genres:       "Action,Sci-Fi,",
+		ReleaseDate:  testStrp("2010-07-16"),
+		TmdbRating:   testStrp("8.8"),
+		CreatedAt:    time.Now().UTC(),
+		VideoURL:     videoURL,
+	}
+}
+
+// --- InsertMovie / FindByVideoURL / FindByID ---
+
+func TestInsertMovie_ThenFindByVideoURL(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	m := newTestMovie("Inception", "https://vidsrc.icu/embed/movie/27205")
+	if err := repo.InsertMovie(ctx, m, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+	if m.ID == uuid.Nil {
+		t.Fatal("InsertMovie() did not assign an id")
+	}
+
+	got, err := repo.FindByVideoURL(ctx, "https://vidsrc.icu/embed/movie/27205")
+	if err != nil {
+		t.Fatalf("FindByVideoURL() error = %v", err)
+	}
+	if got == nil {
+		t.Fatal("FindByVideoURL() = nil, want the inserted movie")
+	}
+	if got.Title != "Inception" {
+		t.Errorf("Title = %q, want %q", got.Title, "Inception")
+	}
+	if len(got.TrailerURLs) != 0 {
+		t.Errorf("TrailerURLs = %v, want empty (none were set)", got.TrailerURLs)
+	}
+}
+
+func TestFindByVideoURL_NotFound_ReturnsNilNotError(t *testing.T) {
+	repo := newTestRepo(t)
+
+	got, err := repo.FindByVideoURL(context.Background(), "https://vidsrc.icu/embed/movie/nonexistent")
+	if err != nil {
+		t.Fatalf("FindByVideoURL() error = %v, want nil error", err)
+	}
+	if got != nil {
+		t.Errorf("FindByVideoURL() = %+v, want nil", got)
+	}
+}
+
+func TestInsertMovie_WithTrailerURLsAndImages(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	m := newTestMovie("Interstellar", "https://vidsrc.icu/embed/movie/157336")
+	m.TrailerURLs = []string{"https://youtube.com/watch?v=a", "https://youtube.com/watch?v=b"}
+	m.ImagesList = []models.MovieImage{
+		{ImageType: models.ImageTypePoster, ImageURL: "/poster1.jpg"},
+		{ImageType: models.ImageTypeBackdrop, ImageURL: "/backdrop1.jpg"},
+	}
+
+	if err := repo.InsertMovie(ctx, m, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	got, err := repo.FindByID(ctx, m.ID)
+	if err != nil {
+		t.Fatalf("FindByID() error = %v", err)
+	}
+	if len(got.TrailerURLs) != 2 || got.TrailerURLs[0] != "https://youtube.com/watch?v=a" {
+		t.Errorf("TrailerURLs = %v, want the two saved URLs round-tripped", got.TrailerURLs)
+	}
+
+	images, err := repo.LoadImagesList(ctx, m.ID)
+	if err != nil {
+		t.Fatalf("LoadImagesList() error = %v", err)
+	}
+	if len(images) != 2 {
+		t.Fatalf("LoadImagesList() len = %d, want 2", len(images))
+	}
+}
+
+func TestInsertMovie_LinksCastActors(t *testing.T) {
+	repo := newTestRepo(t)
+	actorRepo := actors.NewRepository(testPool)
+	ctx := context.Background()
+
+	a := &models.Actor{NameInRealLife: "Leonardo DiCaprio", ImdbID: testStrp("nm0000138")}
+	if err := actorRepo.Save(ctx, a); err != nil {
+		t.Fatalf("actor Save() error = %v", err)
+	}
+
+	m := newTestMovie("Inception", "https://vidsrc.icu/embed/movie/27205")
+	if err := repo.InsertMovie(ctx, m, []uuid.UUID{a.ID}); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	cast, err := repo.LoadCastList(ctx, m.ID)
+	if err != nil {
+		t.Fatalf("LoadCastList() error = %v", err)
+	}
+	if len(cast) != 1 || cast[0].NameInRealLife != "Leonardo DiCaprio" {
+		t.Errorf("LoadCastList() = %+v, want [Leonardo DiCaprio]", cast)
+	}
+}
+
+// --- GetThirtyMoviesRawData / Count ---
+
+func TestGetThirtyMoviesRawData_OrderedNewestFirst(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	old := newTestMovie("Old Movie", "https://vidsrc.icu/embed/movie/1")
+	old.CreatedAt = time.Now().UTC().Add(-time.Hour)
+	newer := newTestMovie("New Movie", "https://vidsrc.icu/embed/movie/2")
+	newer.CreatedAt = time.Now().UTC()
+
+	if err := repo.InsertMovie(ctx, old, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+	if err := repo.InsertMovie(ctx, newer, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	got, err := repo.GetThirtyMoviesRawData(ctx, 30, 0)
+	if err != nil {
+		t.Fatalf("GetThirtyMoviesRawData() error = %v", err)
+	}
+	if len(got) != 2 || got[0].Title != "New Movie" {
+		t.Errorf("GetThirtyMoviesRawData() = %+v, want [New Movie, Old Movie]", got)
+	}
+}
+
+func TestGetThirtyMoviesRawData_RespectsSizeAndOffset(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	for i := 0; i < 5; i++ {
+		m := newTestMovie("Movie", "https://vidsrc.icu/embed/movie/"+uuid.NewString())
+		if err := repo.InsertMovie(ctx, m, nil); err != nil {
+			t.Fatalf("InsertMovie() error = %v", err)
+		}
+	}
+
+	got, err := repo.GetThirtyMoviesRawData(ctx, 2, 0)
+	if err != nil {
+		t.Fatalf("GetThirtyMoviesRawData() error = %v", err)
+	}
+	if len(got) != 2 {
+		t.Errorf("GetThirtyMoviesRawData(size=2) len = %d, want 2", len(got))
+	}
+
+	rest, err := repo.GetThirtyMoviesRawData(ctx, 30, 2)
+	if err != nil {
+		t.Fatalf("GetThirtyMoviesRawData() error = %v", err)
+	}
+	if len(rest) != 3 {
+		t.Errorf("GetThirtyMoviesRawData(offset=2) len = %d, want 3", len(rest))
+	}
+}
+
+func TestCount(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	count, err := repo.Count(ctx)
+	if err != nil {
+		t.Fatalf("Count() error = %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("Count() = %d on an empty table, want 0", count)
+	}
+
+	if err := repo.InsertMovie(ctx, newTestMovie("A", "https://vidsrc.icu/embed/movie/1"), nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	count, err = repo.Count(ctx)
+	if err != nil {
+		t.Fatalf("Count() error = %v", err)
+	}
+	if count != 1 {
+		t.Errorf("Count() = %d, want 1", count)
+	}
+}
+
+// --- FindByTitleOrSearchTag / FindMoviesCountByTitle ---
+
+func TestFindByTitleOrSearchTag_CaseInsensitiveSubstring(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	if err := repo.InsertMovie(ctx, newTestMovie("The Dark Knight", "https://vidsrc.icu/embed/movie/1"), nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+	if err := repo.InsertMovie(ctx, newTestMovie("Interstellar", "https://vidsrc.icu/embed/movie/2"), nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	got, err := repo.FindByTitleOrSearchTag(ctx, "dark")
+	if err != nil {
+		t.Fatalf("FindByTitleOrSearchTag() error = %v", err)
+	}
+	if len(got) != 1 || got[0].Title != "The Dark Knight" {
+		t.Errorf("FindByTitleOrSearchTag(\"dark\") = %+v, want [The Dark Knight]", got)
+	}
+
+	count, err := repo.FindMoviesCountByTitle(ctx, "dark")
+	if err != nil {
+		t.Fatalf("FindMoviesCountByTitle() error = %v", err)
+	}
+	if count != 1 {
+		t.Errorf("FindMoviesCountByTitle(\"dark\") = %d, want 1", count)
+	}
+}
+
+// --- FindByGenreNextTwentyMovies / FindMoviesCountByGenre ---
+
+func TestFindByGenreNextTwentyMovies_CaseInsensitiveSubstring(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	scifi := newTestMovie("Dune", "https://vidsrc.icu/embed/movie/1")
+	scifi.Genres = "Sci-Fi,Adventure,"
+	comedy := newTestMovie("Superbad", "https://vidsrc.icu/embed/movie/2")
+	comedy.Genres = "Comedy,"
+
+	if err := repo.InsertMovie(ctx, scifi, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+	if err := repo.InsertMovie(ctx, comedy, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	got, err := repo.FindByGenreNextTwentyMovies(ctx, "sci-fi", 20, 0)
+	if err != nil {
+		t.Fatalf("FindByGenreNextTwentyMovies() error = %v", err)
+	}
+	if len(got) != 1 || got[0].Title != "Dune" {
+		t.Errorf("FindByGenreNextTwentyMovies(\"sci-fi\") = %+v, want [Dune]", got)
+	}
+
+	count, err := repo.FindMoviesCountByGenre(ctx, "sci-fi")
+	if err != nil {
+		t.Fatalf("FindMoviesCountByGenre() error = %v", err)
+	}
+	if count != 1 {
+		t.Errorf("FindMoviesCountByGenre(\"sci-fi\") = %d, want 1", count)
+	}
+}
+
+// --- DiscoverMovies / DiscoverMoviesCount ---
+
+func TestDiscoverMovies_FiltersByGenreYearAndActor(t *testing.T) {
+	repo := newTestRepo(t)
+	actorRepo := actors.NewRepository(testPool)
+	ctx := context.Background()
+
+	nolan := &models.Actor{NameInRealLife: "Christopher Nolan Actor", ImdbID: testStrp("nm1")}
+	if err := actorRepo.Save(ctx, nolan); err != nil {
+		t.Fatalf("actor Save() error = %v", err)
+	}
+
+	match := newTestMovie("Inception", "https://vidsrc.icu/embed/movie/1")
+	match.Genres = "Sci-Fi,"
+	match.ReleaseDate = testStrp("2010-07-16")
+	if err := repo.InsertMovie(ctx, match, []uuid.UUID{nolan.ID}); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	wrongGenre := newTestMovie("Superbad", "https://vidsrc.icu/embed/movie/2")
+	wrongGenre.Genres = "Comedy,"
+	wrongGenre.ReleaseDate = testStrp("2010-01-01")
+	if err := repo.InsertMovie(ctx, wrongGenre, []uuid.UUID{nolan.ID}); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	wrongYear := newTestMovie("Dune", "https://vidsrc.icu/embed/movie/3")
+	wrongYear.Genres = "Sci-Fi,"
+	wrongYear.ReleaseDate = testStrp("2021-10-22")
+	if err := repo.InsertMovie(ctx, wrongYear, []uuid.UUID{nolan.ID}); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	genre := "sci-fi"
+	year := "2010"
+	actorName := "Christopher"
+	got, err := repo.DiscoverMovies(ctx, &genre, &year, &actorName, nil, 20, 0)
+	if err != nil {
+		t.Fatalf("DiscoverMovies() error = %v", err)
+	}
+	if len(got) != 1 || got[0].Title != "Inception" {
+		t.Errorf("DiscoverMovies(genre=sci-fi, year=2010, actor=Christopher) = %+v, want [Inception]", got)
+	}
+
+	count, err := repo.DiscoverMoviesCount(ctx, &genre, &year, &actorName)
+	if err != nil {
+		t.Fatalf("DiscoverMoviesCount() error = %v", err)
+	}
+	if count != 1 {
+		t.Errorf("DiscoverMoviesCount() = %d, want 1", count)
+	}
+}
+
+func TestDiscoverMovies_NilFiltersMatchEverything(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	if err := repo.InsertMovie(ctx, newTestMovie("A", "https://vidsrc.icu/embed/movie/1"), nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+	if err := repo.InsertMovie(ctx, newTestMovie("B", "https://vidsrc.icu/embed/movie/2"), nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, nil, 20, 0)
+	if err != nil {
+		t.Fatalf("DiscoverMovies() error = %v", err)
+	}
+	if len(got) != 2 {
+		t.Errorf("DiscoverMovies(all nil filters) len = %d, want 2", len(got))
+	}
+}
+
+func TestDiscoverMovies_SortTopRated(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	low := newTestMovie("Low Rated", "https://vidsrc.icu/embed/movie/1")
+	low.TmdbRating = testStrp("5.0")
+	high := newTestMovie("High Rated", "https://vidsrc.icu/embed/movie/2")
+	high.TmdbRating = testStrp("9.0")
+
+	if err := repo.InsertMovie(ctx, low, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+	if err := repo.InsertMovie(ctx, high, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	sort := "top_rated"
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, &sort, 20, 0)
+	if err != nil {
+		t.Fatalf("DiscoverMovies() error = %v", err)
+	}
+	if len(got) != 2 || got[0].Title != "High Rated" {
+		t.Errorf("DiscoverMovies(sort=top_rated) = %+v, want [High Rated, Low Rated]", got)
+	}
+}
+
+func TestDiscoverMovies_SortOldest(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	old := newTestMovie("Old", "https://vidsrc.icu/embed/movie/1")
+	old.ReleaseDate = testStrp("1990-01-01")
+	newer := newTestMovie("New", "https://vidsrc.icu/embed/movie/2")
+	newer.ReleaseDate = testStrp("2020-01-01")
+
+	if err := repo.InsertMovie(ctx, old, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+	if err := repo.InsertMovie(ctx, newer, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	sort := "oldest"
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, &sort, 20, 0)
+	if err != nil {
+		t.Fatalf("DiscoverMovies() error = %v", err)
+	}
+	if len(got) != 2 || got[0].Title != "Old" {
+		t.Errorf("DiscoverMovies(sort=oldest) = %+v, want [Old, New]", got)
+	}
+}
+
+// --- SearchMoviesMatchingResults ---
+
+func TestSearchMoviesMatchingResults_LimitsToFive(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	for i := 0; i < 7; i++ {
+		m := newTestMovie("Matchable Movie", "https://vidsrc.icu/embed/movie/"+uuid.NewString())
+		if err := repo.InsertMovie(ctx, m, nil); err != nil {
+			t.Fatalf("InsertMovie() error = %v", err)
+		}
+	}
+
+	got, err := repo.SearchMoviesMatchingResults(ctx, "Matchable")
+	if err != nil {
+		t.Fatalf("SearchMoviesMatchingResults() error = %v", err)
+	}
+	if len(got) != 5 {
+		t.Errorf("SearchMoviesMatchingResults() len = %d, want 5 (hardcoded LIMIT 5)", len(got))
+	}
+}
+
+// --- FindActorLatestMovies ---
+
+func TestFindActorLatestMovies(t *testing.T) {
+	repo := newTestRepo(t)
+	actorRepo := actors.NewRepository(testPool)
+	ctx := context.Background()
+
+	a := &models.Actor{NameInRealLife: "Tom Hardy", ImdbID: testStrp("nm0362766")}
+	if err := actorRepo.Save(ctx, a); err != nil {
+		t.Fatalf("actor Save() error = %v", err)
+	}
+
+	m := newTestMovie("Dunkirk", "https://vidsrc.icu/embed/movie/374720")
+	if err := repo.InsertMovie(ctx, m, []uuid.UUID{a.ID}); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	got, err := repo.FindActorLatestMovies(ctx, "nm0362766")
+	if err != nil {
+		t.Fatalf("FindActorLatestMovies() error = %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("FindActorLatestMovies() len = %d, want 1", len(got))
+	}
+	if got[0].Title != "Dunkirk" || got[0].Type != "MOVIE" {
+		t.Errorf("FindActorLatestMovies()[0] = %+v, want Title=Dunkirk, Type=MOVIE", got[0])
+	}
+}
+
+func TestFindActorLatestMovies_NoMatch_ReturnsEmptyNotNil(t *testing.T) {
+	repo := newTestRepo(t)
+
+	got, err := repo.FindActorLatestMovies(context.Background(), "nm9999999")
+	if err != nil {
+		t.Fatalf("FindActorLatestMovies() error = %v", err)
+	}
+	if got == nil {
+		t.Error("FindActorLatestMovies() = nil, want an empty (non-nil) slice for JSON [] wire compatibility")
+	}
+	if len(got) != 0 {
+		t.Errorf("FindActorLatestMovies() len = %d, want 0", len(got))
+	}
+}
+
+// --- UpdateTmdbID / UpdateTrailerURL ---
+
+func TestUpdateTmdbID(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	m := newTestMovie("A", "https://vidsrc.icu/embed/movie/1")
+	if err := repo.InsertMovie(ctx, m, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	if err := repo.UpdateTmdbID(ctx, m.ID, "12345"); err != nil {
+		t.Fatalf("UpdateTmdbID() error = %v", err)
+	}
+
+	got, err := repo.FindByID(ctx, m.ID)
+	if err != nil {
+		t.Fatalf("FindByID() error = %v", err)
+	}
+	if got.TmdbID == nil || *got.TmdbID != "12345" {
+		t.Errorf("TmdbID = %v, want \"12345\"", got.TmdbID)
+	}
+}
+
+func TestUpdateTrailerURL(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	m := newTestMovie("A", "https://vidsrc.icu/embed/movie/1")
+	if err := repo.InsertMovie(ctx, m, nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	if err := repo.UpdateTrailerURL(ctx, m.ID, "https://youtube.com/watch?v=xyz"); err != nil {
+		t.Fatalf("UpdateTrailerURL() error = %v", err)
+	}
+
+	got, err := repo.FindByID(ctx, m.ID)
+	if err != nil {
+		t.Fatalf("FindByID() error = %v", err)
+	}
+	if got.TrailerURL == nil || *got.TrailerURL != "https://youtube.com/watch?v=xyz" {
+		t.Errorf("TrailerURL = %v, want \"https://youtube.com/watch?v=xyz\"", got.TrailerURL)
+	}
+}
+
+// --- GetAllMoviesBasic ---
+
+func TestGetAllMoviesBasic(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	if err := repo.InsertMovie(ctx, newTestMovie("A", "https://vidsrc.icu/embed/movie/1"), nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+	if err := repo.InsertMovie(ctx, newTestMovie("B", "https://vidsrc.icu/embed/movie/2"), nil); err != nil {
+		t.Fatalf("InsertMovie() error = %v", err)
+	}
+
+	got, err := repo.GetAllMoviesBasic(ctx)
+	if err != nil {
+		t.Fatalf("GetAllMoviesBasic() error = %v", err)
+	}
+	if len(got) != 2 {
+		t.Errorf("GetAllMoviesBasic() len = %d, want 2", len(got))
+	}
+}
