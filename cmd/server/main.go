@@ -22,6 +22,7 @@ import (
 	"lumo-movies-svc/internal/dbx"
 	"lumo-movies-svc/internal/metrics"
 	"lumo-movies-svc/internal/movies"
+	"lumo-movies-svc/internal/reqlog"
 	"lumo-movies-svc/internal/tmdb"
 	"lumo-movies-svc/internal/trending"
 )
@@ -77,7 +78,7 @@ func main() {
 		w.Write([]byte(`{"status":"UP"}`))
 	})
 
-	handler := authmw.Gateway(cfg.InternalSecret, protectedPaths)(mux)
+	handler := reqlog.Middleware(authmw.Gateway(cfg.InternalSecret, protectedPaths)(mux))
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
