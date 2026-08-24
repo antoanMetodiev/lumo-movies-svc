@@ -1,0 +1,374 @@
+package movies
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"lumo-movies-svc/internal/authmw"
+)
+
+// Handlers mirrors MovieController + MovieCommentsController — same paths,
+// same params, same status codes.
+type Handlers struct {
+	svc *Service
+	gen *GenerateService
+}
+
+func NewHandlers(svc *Service, gen *GenerateService) *Handlers {
+	return &Handlers{svc: svc, gen: gen}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("writeJSON: %v", err)
+	}
+}
+
+func queryInt(r *http.Request, key string, def int) int {
+	v := r.URL.Query().Get(key)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	return n
+}
+
+func optStr(r *http.Request, key string) *string {
+	v := r.URL.Query().Get(key)
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+// Register wires every route onto mux — mirrors the @GetMapping/@PostMapping/
+// etc. annotations exactly, path for path.
+func (h *Handlers) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /add-trailers", h.addTrailers)
+	mux.HandleFunc("GET /davai", h.davai)
+
+	mux.HandleFunc("POST /add-movies-by-actor/{imdb_id}", h.addMoviesByActor)
+	mux.HandleFunc("GET /search-movies-matching-results/{searchTitle}", h.searchMoviesMatchingResults)
+	mux.HandleFunc("GET /actor/latest-movies/{imdb_id}", h.actorLatestMovies)
+	mux.HandleFunc("GET /get-searched-movies-count", h.getSearchedMoviesCount)
+	mux.HandleFunc("GET /get-movies-by-title", h.getMoviesByTitle)
+	mux.HandleFunc("GET /get-movies-count-by-genre", h.getMoviesCountByGenre)
+	mux.HandleFunc("GET /get-next-twenty-movies-by-genre", h.getNextTwentyMoviesByGenre)
+	mux.HandleFunc("GET /get-movie-details", h.getMovieDetails)
+	mux.HandleFunc("GET /get-next-thirty-movies", h.getNextThirtyMovies)
+	mux.HandleFunc("POST /search-movies", h.searchMovies)
+	mux.HandleFunc("GET /get-all-movies-count", h.getAllMoviesCount)
+	mux.HandleFunc("GET /discover-movies", h.discoverMovies)
+	mux.HandleFunc("GET /discover-movies-count", h.discoverMoviesCount)
+	mux.HandleFunc("GET /suggest-movie-actors", h.suggestMovieActors)
+
+	mux.HandleFunc("DELETE /delete-movie-comment", h.deleteMovieComment)
+	mux.HandleFunc("PUT /update-movie-comment", h.updateMovieComment)
+	mux.HandleFunc("GET /get-next-10-movie-comments", h.getNext10Comments)
+	mux.HandleFunc("POST /post-movie-comment", h.postComment)
+	mux.HandleFunc("PUT /react-movie-comment", h.reactToComment)
+	mux.HandleFunc("GET /get-movie-comments-reactions", h.getMovieCommentsReactions)
+}
+
+// --- Temp code endpoints ---
+
+func (h *Handlers) addTrailers(w http.ResponseWriter, r *http.Request) {
+	if err := h.gen.AddTrailers(r.Context()); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func (h *Handlers) davai(w http.ResponseWriter, r *http.Request) {
+	if err := h.gen.Davai(r.Context()); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// --- Catalog endpoints ---
+
+func (h *Handlers) addMoviesByActor(w http.ResponseWriter, r *http.Request) {
+	imdbID := r.PathValue("imdb_id")
+	// Fire-and-forget, matching the Java controller's try/catch-and-log —
+	// the caller gets a 200 as soon as the request is accepted.
+	go func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("addMoviesByActor(%q) panic: %v", imdbID, rec)
+			}
+		}()
+		h.gen.AddMoviesByActor(r.Context(), imdbID)
+	}()
+}
+
+func (h *Handlers) searchMoviesMatchingResults(w http.ResponseWriter, r *http.Request) {
+	searchTitle := r.PathValue("searchTitle")
+	results, err := h.svc.SearchMoviesMatchingResults(r.Context(), searchTitle)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+func (h *Handlers) actorLatestMovies(w http.ResponseWriter, r *http.Request) {
+	imdbID := r.PathValue("imdb_id")
+	results, err := h.svc.GetActorLatestMovies(r.Context(), imdbID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+func (h *Handlers) getSearchedMoviesCount(w http.ResponseWriter, r *http.Request) {
+	count, err := h.svc.GetSearchedMoviesCount(r.Context(), r.URL.Query().Get("title"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, count)
+}
+
+func (h *Handlers) getMoviesByTitle(w http.ResponseWriter, r *http.Request) {
+	results, err := h.svc.GetMoviesByTitle(r.Context(), r.URL.Query().Get("title"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+func (h *Handlers) getMoviesCountByGenre(w http.ResponseWriter, r *http.Request) {
+	count, err := h.svc.FindMoviesCountByGenre(r.Context(), r.URL.Query().Get("genres"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, count)
+}
+
+func (h *Handlers) getNextTwentyMoviesByGenre(w http.ResponseWriter, r *http.Request) {
+	page := queryInt(r, "page", 0)
+	size := queryInt(r, "size", 20)
+	genre := r.URL.Query().Get("receivedGenre")
+
+	results, err := h.svc.GetNextTwentyMoviesByGenre(r.Context(), genre, page, size)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+func (h *Handlers) getMovieDetails(w http.ResponseWriter, r *http.Request) {
+	movieID := r.URL.Query().Get("movieId")
+	movie, err := h.svc.GetConcreteMovieDetails(r.Context(), movieID)
+	if err != nil {
+		if err == ErrMovieNotFound {
+			http.Error(w, "Movie not found", http.StatusInternalServerError) // .orElseThrow() -> 500, same as Java's default
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, movie)
+}
+
+func (h *Handlers) getNextThirtyMovies(w http.ResponseWriter, r *http.Request) {
+	page := queryInt(r, "page", 0)
+	size := queryInt(r, "size", 10)
+
+	results, err := h.svc.GetEveryThirtyMovies(r.Context(), page, size)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+func (h *Handlers) searchMovies(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	title := strings.TrimSpace(string(body))
+	// unquote a JSON string body ("Inception" -> Inception), same effective
+	// result as Spring's StringHttpMessageConverter reading a raw request body.
+	if len(title) >= 2 && title[0] == '"' && title[len(title)-1] == '"' {
+		var unquoted string
+		if err := json.Unmarshal([]byte(title), &unquoted); err == nil {
+			title = unquoted
+		}
+	}
+
+	go func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("searchMovies(%q) panic: %v", title, rec)
+			}
+		}()
+		h.gen.SearchForMovies(r.Context(), title)
+	}()
+}
+
+func (h *Handlers) getAllMoviesCount(w http.ResponseWriter, r *http.Request) {
+	count, err := h.svc.GetAllMoviesCount(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, count)
+}
+
+func (h *Handlers) discoverMovies(w http.ResponseWriter, r *http.Request) {
+	genre := optStr(r, "genre")
+	year := optStr(r, "year")
+	actorName := optStr(r, "actorName")
+	sort := optStr(r, "sort")
+	page := queryInt(r, "page", 0)
+	size := queryInt(r, "size", 30)
+
+	results, err := h.svc.GetDiscoverMovies(r.Context(), genre, year, actorName, sort, page, size)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+func (h *Handlers) discoverMoviesCount(w http.ResponseWriter, r *http.Request) {
+	genre := optStr(r, "genre")
+	year := optStr(r, "year")
+	actorName := optStr(r, "actorName")
+
+	count, err := h.svc.GetDiscoverMoviesCount(r.Context(), genre, year, actorName)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, count)
+}
+
+func (h *Handlers) suggestMovieActors(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query().Get("query")
+	results, err := h.gen.actorsRepo.SuggestActors(r.Context(), query, 8)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+// --- Comments endpoints (protected: delete/update/post/react) ---
+
+func (h *Handlers) deleteMovieComment(w http.ResponseWriter, r *http.Request) {
+	commentID := r.URL.Query().Get("commentId")
+	movieID := r.URL.Query().Get("movieId")
+	requesterID := authmw.ClerkUserID(r)
+
+	if err := h.svc.DeleteMovieComment(r.Context(), commentID, movieID, requesterID); err != nil {
+		writeServiceError(w, err)
+	}
+}
+
+func (h *Handlers) updateMovieComment(w http.ResponseWriter, r *http.Request) {
+	commentID := r.URL.Query().Get("commentId")
+	movieID := r.URL.Query().Get("movieId")
+	commentText := r.URL.Query().Get("commentText")
+	requesterID := authmw.ClerkUserID(r)
+
+	if err := h.svc.UpdateMovieComment(r.Context(), commentID, movieID, commentText, requesterID); err != nil {
+		writeServiceError(w, err)
+	}
+}
+
+func (h *Handlers) getNext10Comments(w http.ResponseWriter, r *http.Request) {
+	order := queryInt(r, "order", 1)
+	movieIDStr := r.URL.Query().Get("currentCinemaRecordId")
+
+	movieID, err := uuid.Parse(movieIDStr)
+	if err != nil {
+		http.Error(w, "invalid currentCinemaRecordId", http.StatusInternalServerError)
+		return
+	}
+
+	comments, err := h.svc.GetNext10Comments(r.Context(), order, movieID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, comments)
+}
+
+func (h *Handlers) postComment(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	authorID := authmw.ClerkUserID(r)
+
+	err := h.svc.PostComment(r.Context(),
+		q.Get("authorUsername"), q.Get("authorFullName"), q.Get("authorImgURL"),
+		q.Get("commentText"), q.Get("createdAt"), authorID, q.Get("movieId"))
+	if err != nil {
+		writeServiceError(w, err)
+	}
+}
+
+func (h *Handlers) reactToComment(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	requesterID := authmw.ClerkUserID(r)
+
+	err := h.svc.ReactToComment(r.Context(),
+		q.Get("commentId"), q.Get("reactionType"), requesterID,
+		q.Get("authorUsername"), q.Get("authorFullName"), q.Get("authorImgURL"))
+	if err != nil {
+		writeServiceError(w, err)
+	}
+}
+
+func (h *Handlers) getMovieCommentsReactions(w http.ResponseWriter, r *http.Request) {
+	raw := r.URL.Query().Get("commentIds")
+	var ids []uuid.UUID
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		id, err := uuid.Parse(part)
+		if err != nil {
+			http.Error(w, "invalid commentIds", http.StatusInternalServerError)
+			return
+		}
+		ids = append(ids, id)
+	}
+
+	result, err := h.svc.GetReactionsForComments(r.Context(), ids)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, result)
+}
+
+// writeServiceError mirrors the two @ResponseStatus exceptions
+// (CommentNotFoundException -> 404, CommentNotOwnedException -> 403) —
+// anything else falls through to Spring's default: 500.
+func writeServiceError(w http.ResponseWriter, err error) {
+	switch err {
+	case ErrCommentNotFound, ErrMovieNotFound:
+		http.Error(w, err.Error(), http.StatusNotFound)
+	case ErrCommentNotOwned:
+		http.Error(w, err.Error(), http.StatusForbidden)
+	default:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}

@@ -1,0 +1,274 @@
+package movies
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"lumo-movies-svc/internal/models"
+)
+
+var (
+	ErrCommentNotFound = errors.New("comment not found")
+	ErrCommentNotOwned = errors.New("comment does not belong to requester")
+	ErrMovieNotFound   = errors.New("movie not found")
+)
+
+type Service struct {
+	repo *Repository
+	gen  *GenerateService
+}
+
+func NewService(repo *Repository, gen *GenerateService) *Service {
+	return &Service{repo: repo, gen: gen}
+}
+
+// GetConcreteMovieDetails mirrors MovieService.getConcreteMovieDetails —
+// same "https://vidsrc.icu/embed/movie/" + id prefix, same full-entity
+// (cast/images/comments included) response shape as /get-movie-details.
+func (s *Service) GetConcreteMovieDetails(ctx context.Context, movieIDSuffix string) (*models.Movie, error) {
+	videoURL := "https://vidsrc.icu/embed/movie/" + movieIDSuffix
+	m, err := s.repo.FindByVideoURL(ctx, videoURL)
+	if err != nil {
+		return nil, err
+	}
+	if m == nil {
+		return nil, ErrMovieNotFound
+	}
+
+	cast, err := s.repo.LoadCastList(ctx, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	images, err := s.repo.LoadImagesList(ctx, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	comments, err := s.repo.LoadMovieComments(ctx, m.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	m.CastList = cast
+	m.ImagesList = images
+	m.MovieComments = comments
+	return m, nil
+}
+
+func (s *Service) GetEveryThirtyMovies(ctx context.Context, page, size int) ([]models.CinemaRecordResponse, error) {
+	return s.repo.GetThirtyMoviesRawData(ctx, size, page*size)
+}
+
+func (s *Service) GetAllMoviesCount(ctx context.Context) (int64, error) {
+	return s.repo.Count(ctx)
+}
+
+func (s *Service) GetMoviesByTitle(ctx context.Context, title string) ([]models.CinemaRecordResponse, error) {
+	return s.repo.FindByTitleOrSearchTag(ctx, title)
+}
+
+func (s *Service) GetSearchedMoviesCount(ctx context.Context, title string) (int64, error) {
+	return s.repo.FindMoviesCountByTitle(ctx, title)
+}
+
+func (s *Service) FindMoviesCountByGenre(ctx context.Context, genre string) (int64, error) {
+	return s.repo.FindMoviesCountByGenre(ctx, genre)
+}
+
+func (s *Service) GetNextTwentyMoviesByGenre(ctx context.Context, genre string, page, size int) ([]models.CinemaRecordResponse, error) {
+	return s.repo.FindByGenreNextTwentyMovies(ctx, genre, size, page*size)
+}
+
+func (s *Service) GetDiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, page, size int) ([]models.CinemaRecordResponse, error) {
+	return s.repo.DiscoverMovies(ctx, genre, year, actorName, sort, size, page*size)
+}
+
+func (s *Service) GetDiscoverMoviesCount(ctx context.Context, genre, year, actorName *string) (int64, error) {
+	return s.repo.DiscoverMoviesCount(ctx, genre, year, actorName)
+}
+
+func (s *Service) SearchMoviesMatchingResults(ctx context.Context, title string) ([]models.CinemaRecordResponse, error) {
+	return s.repo.SearchMoviesMatchingResults(ctx, title)
+}
+
+func (s *Service) GetActorLatestMovies(ctx context.Context, imdbID string) ([]models.ActorLatestMovies, error) {
+	return s.repo.FindActorLatestMovies(ctx, imdbID)
+}
+
+// GetNext10Comments mirrors MovieService.getNext10Comments: `order` is
+// 1-based, converted to an offset the same way the Java code did.
+func (s *Service) GetNext10Comments(ctx context.Context, order int, movieID uuid.UUID) ([]models.MovieComment, error) {
+	offset := (order - 1) * 10
+	return s.repo.GetNext10Comments(ctx, offset, movieID)
+}
+
+// PostComment mirrors MovieService.postComment — no transaction needed since
+// it's a single INSERT here (Java's version only looked transactional
+// because it re-saved the whole Movie aggregate to cascade one child row).
+func (s *Service) PostComment(ctx context.Context, authorUsername, authorFullName, authorImgURL,
+	commentText, createdAt, authorID, movieID string) error {
+
+	id, err := uuid.Parse(movieID)
+	if err != nil {
+		return ErrMovieNotFound
+	}
+
+	movie, err := s.repo.FindByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if movie == nil {
+		return ErrMovieNotFound
+	}
+
+	imgURL := &authorImgURL
+	comment := &models.MovieComment{
+		CommentText:    commentText,
+		AuthorUsername: authorUsername,
+		AuthorFullName: authorFullName,
+		AuthorImgURL:   imgURL,
+		AuthorID:       authorID,
+		CreatedAt:      createdAt,
+	}
+	return s.repo.InsertComment(ctx, id, comment)
+}
+
+// DeleteMovieComment mirrors MovieService.deleteMovieComment, including its
+// ownership check and its "reactions first, FK" ordering.
+func (s *Service) DeleteMovieComment(ctx context.Context, commentID, movieID, requesterID string) error {
+	cID, err := uuid.Parse(commentID)
+	if err != nil {
+		return ErrCommentNotFound
+	}
+	mID, err := uuid.Parse(movieID)
+	if err != nil {
+		return ErrMovieNotFound
+	}
+
+	owner, err := s.repo.getCommentOwner(ctx, cID)
+	if err != nil {
+		return err
+	}
+	// Mirrors Java's movie.getMovieComments().stream().filter(...).findFirst()
+	// — a comment id that doesn't belong to this particular movie is treated
+	// as "not found", same as one that doesn't exist at all.
+	if owner == nil || owner.MovieID != mID {
+		return ErrCommentNotFound
+	}
+	if owner.AuthorID != requesterID {
+		return ErrCommentNotOwned
+	}
+
+	return s.repo.DeleteComment(ctx, cID)
+}
+
+// UpdateMovieComment mirrors MovieService.updateMovieComment.
+func (s *Service) UpdateMovieComment(ctx context.Context, commentID, movieID, commentText, requesterID string) error {
+	cID, err := uuid.Parse(commentID)
+	if err != nil {
+		return ErrCommentNotFound
+	}
+	mID, err := uuid.Parse(movieID)
+	if err != nil {
+		return ErrMovieNotFound
+	}
+
+	owner, err := s.repo.getCommentOwner(ctx, cID)
+	if err != nil {
+		return err
+	}
+	if owner == nil || owner.MovieID != mID {
+		return ErrCommentNotFound
+	}
+	if owner.AuthorID != requesterID {
+		return ErrCommentNotOwned
+	}
+
+	return s.repo.UpdateCommentText(ctx, cID, commentText)
+}
+
+// ReactToComment mirrors MovieService.reactToComment's toggle logic: same
+// button again -> un-react, the other button -> switch, neither yet -> new row.
+func (s *Service) ReactToComment(ctx context.Context, commentID, reactionType, userID, username, fullName, imgURL string) error {
+	cID, err := uuid.Parse(commentID)
+	if err != nil {
+		return ErrCommentNotFound
+	}
+
+	requested := models.ReactionType(strings.ToUpper(reactionType))
+	if requested != models.ReactionLike && requested != models.ReactionDislike {
+		return errors.New("invalid reaction type: " + reactionType)
+	}
+
+	// The comment must exist — mirrors movieCommentRepository.findById(...).orElseThrow.
+	owner, err := s.repo.getCommentOwner(ctx, cID)
+	if err != nil {
+		return err
+	}
+	if owner == nil {
+		return ErrCommentNotFound
+	}
+
+	existing, err := s.repo.FindReactionByCommentAndUser(ctx, cID, userID)
+	if err != nil {
+		return err
+	}
+
+	if existing != nil {
+		if existing.ReactionType == requested {
+			return s.repo.DeleteReaction(ctx, existing.ID)
+		}
+		return s.repo.UpdateReactionType(ctx, existing.ID, requested)
+	}
+
+	imgURLPtr := &imgURL
+	reaction := &models.CommentReaction{
+		CommentID:    cID,
+		UserID:       userID,
+		Username:     username,
+		FullName:     fullName,
+		ImgURL:       imgURLPtr,
+		ReactionType: requested,
+		CreatedAt:    time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	return s.repo.InsertReaction(ctx, reaction)
+}
+
+// GetReactionsForComments mirrors MovieService.getReactionsForComments.
+func (s *Service) GetReactionsForComments(ctx context.Context, commentIDs []uuid.UUID) (map[string]models.CommentReactionsResponse, error) {
+	result := make(map[string]models.CommentReactionsResponse, len(commentIDs))
+	for _, id := range commentIDs {
+		result[id.String()] = models.NewCommentReactionsResponse()
+	}
+
+	reactions, err := s.repo.FindReactionsByCommentIDs(ctx, commentIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, reaction := range reactions {
+		key := reaction.CommentID.String()
+		bucket, ok := result[key]
+		if !ok {
+			continue
+		}
+		reactor := models.ReactorDto{
+			UserID:    reaction.UserID,
+			Username:  reaction.Username,
+			FullName:  reaction.FullName,
+			ImgURL:    reaction.ImgURL,
+			CreatedAt: reaction.CreatedAt,
+		}
+		if reaction.ReactionType == models.ReactionLike {
+			bucket.Likes = append(bucket.Likes, reactor)
+		} else {
+			bucket.Dislikes = append(bucket.Dislikes, reactor)
+		}
+		result[key] = bucket
+	}
+
+	return result, nil
+}

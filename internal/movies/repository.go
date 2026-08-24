@@ -1,0 +1,405 @@
+// Package movies mirrors feather.repositories.MovieRepository +
+// feather.services.MovieService/GenerateMoviesService — same SQL, same
+// business rules, same endpoint contracts.
+package movies
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"lumo-movies-svc/internal/models"
+)
+
+var ErrNotFound = errors.New("not found")
+
+type Repository struct {
+	pool *pgxpool.Pool
+}
+
+func NewRepository(pool *pgxpool.Pool) *Repository {
+	return &Repository{pool: pool}
+}
+
+func scanCinemaRecordResponse(row pgx.CollectableRow) (models.CinemaRecordResponse, error) {
+	var c models.CinemaRecordResponse
+	err := row.Scan(&c.ID, &c.Title, &c.PosterImgURL, &c.ReleaseDate, &c.VideoURL, &c.TmdbRating)
+	return c, err
+}
+
+// GetThirtyMoviesRawData mirrors MovieRepository.getThirthyMoviesRawData.
+func (r *Repository) GetThirtyMoviesRawData(ctx context.Context, size, offset int) ([]models.CinemaRecordResponse, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_rating
+		 FROM movies ORDER BY created_at DESC LIMIT $1 OFFSET $2`, size, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return pgx.CollectRows(rows, scanCinemaRecordResponse)
+}
+
+// FindMoviesCountByTitle mirrors
+// findMoviesCountByTitleOrSearchTagContainingIgnoreCase (which, despite the
+// name, only ever checked `title`).
+func (r *Repository) FindMoviesCountByTitle(ctx context.Context, title string) (int64, error) {
+	var count int64
+	err := r.pool.QueryRow(ctx, `SELECT count(*) FROM movies WHERE title ILIKE '%' || $1 || '%'`, title).Scan(&count)
+	return count, err
+}
+
+// FindByTitleOrSearchTag mirrors findByTitleOrSearchTagContainingIgnoreCase.
+func (r *Repository) FindByTitleOrSearchTag(ctx context.Context, title string) ([]models.CinemaRecordResponse, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_rating
+		 FROM movies WHERE title ILIKE '%' || $1 || '%'`, title)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return pgx.CollectRows(rows, scanCinemaRecordResponse)
+}
+
+func (r *Repository) FindMoviesCountByGenre(ctx context.Context, genre string) (int64, error) {
+	var count int64
+	err := r.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM movies WHERE LOWER(genres) LIKE LOWER('%' || $1 || '%')`, genre).Scan(&count)
+	return count, err
+}
+
+func (r *Repository) FindByGenreNextTwentyMovies(ctx context.Context, genre string, size, offset int) ([]models.CinemaRecordResponse, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_rating
+		 FROM movies WHERE LOWER(genres) LIKE LOWER('%' || $1 || '%')
+		 ORDER BY created_at DESC LIMIT $2 OFFSET $3`, genre, size, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return pgx.CollectRows(rows, scanCinemaRecordResponse)
+}
+
+// DiscoverMovies mirrors MovieRepository.discoverMovies — identical SQL,
+// including the tmdb_rating NULLIF+CAST sort trick (it's stored as text).
+func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, size, offset int) ([]models.CinemaRecordResponse, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT m.id, m.title, m.poster_img_url, m.release_date, m.video_url, m.tmdb_rating
+		FROM movies m
+		WHERE ($1::text IS NULL OR LOWER(m.genres) LIKE LOWER('%' || $1 || '%'))
+		AND ($2::text IS NULL OR m.release_date LIKE $2 || '%')
+		AND ($3::text IS NULL OR EXISTS (
+		  SELECT 1 FROM movies_actors ma JOIN actors a ON a.id = ma.actor_id
+		  WHERE ma.movie_id = m.id AND LOWER(a.name_in_real_life) LIKE LOWER('%' || $3 || '%')
+		))
+		ORDER BY
+		  CASE WHEN $4 = 'top_rated' THEN CAST(NULLIF(m.tmdb_rating, '') AS DOUBLE PRECISION) END DESC NULLS LAST,
+		  CASE WHEN $4 = 'oldest' THEN m.release_date END ASC,
+		  CASE WHEN $4 = 'newest' OR $4 IS NULL THEN m.release_date END DESC,
+		  m.created_at DESC
+		LIMIT $5 OFFSET $6`,
+		genre, year, actorName, sort, size, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return pgx.CollectRows(rows, scanCinemaRecordResponse)
+}
+
+func (r *Repository) DiscoverMoviesCount(ctx context.Context, genre, year, actorName *string) (int64, error) {
+	var count int64
+	err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM movies m
+		WHERE ($1::text IS NULL OR LOWER(m.genres) LIKE LOWER('%' || $1 || '%'))
+		AND ($2::text IS NULL OR m.release_date LIKE $2 || '%')
+		AND ($3::text IS NULL OR EXISTS (
+		  SELECT 1 FROM movies_actors ma JOIN actors a ON a.id = ma.actor_id
+		  WHERE ma.movie_id = m.id AND LOWER(a.name_in_real_life) LIKE LOWER('%' || $3 || '%')
+		))`, genre, year, actorName).Scan(&count)
+	return count, err
+}
+
+// FindByVideoURL loads a movie's own columns (not its associations) —
+// mirrors MovieRepository.findByVideoURL.
+func (r *Repository) FindByVideoURL(ctx context.Context, videoURL string) (*models.Movie, error) {
+	row := r.pool.QueryRow(ctx, movieColumnsSQL+" FROM movies WHERE video_url = $1", videoURL)
+	m, err := scanMovie(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &m, nil
+}
+
+// FindByID loads a movie's own columns by primary key.
+func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*models.Movie, error) {
+	row := r.pool.QueryRow(ctx, movieColumnsSQL+" FROM movies WHERE id = $1", id)
+	m, err := scanMovie(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &m, nil
+}
+
+const movieColumnsSQL = `SELECT id, version, title, poster_img_url, special_text, trailer_url,
+	search_tag, genres, description, release_date, tmdb_rating, background_img_url, created_at,
+	video_url, tmdb_id, vidm_player, fmoon_player, abs_player, vidme_player, players_checked, trailer_urls`
+
+func scanMovie(row pgx.Row) (models.Movie, error) {
+	var m models.Movie
+	var trailerURLsRaw *string
+	err := row.Scan(
+		&m.ID, &m.Version, &m.Title, &m.PosterImgURL, &m.SpecialText, &m.TrailerURL,
+		&m.SearchTag, &m.Genres, &m.Description, &m.ReleaseDate, &m.TmdbRating, &m.BackgroundImgURL, &m.CreatedAt,
+		&m.VideoURL, &m.TmdbID, &m.VidmPlayer, &m.FmoonPlayer, &m.AbsPlayer, &m.VidmePlayer, &m.PlayersChecked, &trailerURLsRaw,
+	)
+	if err != nil {
+		return m, err
+	}
+	m.TrailerURLs = decodeStringList(trailerURLsRaw)
+	return m, nil
+}
+
+// decodeStringList mirrors StringListConverter.convertToEntityAttribute:
+// "{}" or NULL -> empty list, otherwise a "{a,b,c}" string split on commas
+// (no escaping — matches the Java converter's own limitation exactly).
+func decodeStringList(raw *string) []string {
+	if raw == nil || *raw == "" || *raw == "{}" {
+		return []string{}
+	}
+	cleaned := strings.NewReplacer("{", "", "}", "").Replace(*raw)
+	if cleaned == "" {
+		return []string{}
+	}
+	return strings.Split(cleaned, ",")
+}
+
+// encodeStringList mirrors StringListConverter.convertToDatabaseColumn.
+func encodeStringList(list []string) string {
+	if len(list) == 0 {
+		return "{}"
+	}
+	return "{" + strings.Join(list, ",") + "}"
+}
+
+func (r *Repository) Count(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.pool.QueryRow(ctx, "SELECT count(*) FROM movies").Scan(&count)
+	return count, err
+}
+
+// FindActorLatestMovies mirrors MovieRepository.findActorLatestMovies.
+func (r *Repository) FindActorLatestMovies(ctx context.Context, imdbID string) ([]models.ActorLatestMovies, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT m.video_url, m.poster_img_url, m.title, m.tmdb_rating, m.release_date
+		FROM movies m
+		JOIN movies_actors ma ON ma.movie_id = m.id
+		JOIN actors a ON ma.actor_id = a.id
+		WHERE a.imdb_id = $1`, imdbID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []models.ActorLatestMovies
+	for rows.Next() {
+		var a models.ActorLatestMovies
+		var tmdbRating, releaseDate *string
+		if err := rows.Scan(&a.VideoURL, &a.PosterURL, &a.Title, &tmdbRating, &releaseDate); err != nil {
+			return nil, err
+		}
+		if tmdbRating != nil {
+			a.TmdbRating = *tmdbRating
+		}
+		if releaseDate != nil {
+			a.ReleaseDate = *releaseDate
+		}
+		a.Type = "MOVIE"
+		out = append(out, a)
+	}
+	if out == nil {
+		out = []models.ActorLatestMovies{}
+	}
+	return out, rows.Err()
+}
+
+func (r *Repository) SearchMoviesMatchingResults(ctx context.Context, searchTitle string) ([]models.CinemaRecordResponse, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_rating
+		 FROM movies WHERE title ILIKE '%' || $1 || '%' LIMIT 5`, searchTitle)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return pgx.CollectRows(rows, scanCinemaRecordResponse)
+}
+
+// LoadCastList mirrors Movie.castList (@ManyToMany via movies_actors),
+// EAGER-loaded in Java — fetched on demand here instead, only where the full
+// Movie entity's JSON shape is actually needed (GET /get-movie-details).
+func (r *Repository) LoadCastList(ctx context.Context, movieID uuid.UUID) ([]models.Actor, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT a.id, a.image_url, a.biography, a.facebook_username, a.instagram_username,
+			a.twitter_username, a.youtube_channel, a.imdb_id, a.birthday, a.known_for,
+			a.place_of_birth, a.gender, a.popularity, a.name_in_real_life
+		FROM actors a JOIN movies_actors ma ON ma.actor_id = a.id
+		WHERE ma.movie_id = $1`, movieID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []models.Actor
+	for rows.Next() {
+		var a models.Actor
+		if err := rows.Scan(&a.ID, &a.ImageURL, &a.Biography, &a.FacebookUsername, &a.InstagramUsername,
+			&a.TwitterUsername, &a.YoutubeChannel, &a.ImdbID, &a.Birthday, &a.KnownFor,
+			&a.PlaceOfBirth, &a.Gender, &a.Popularity, &a.NameInRealLife); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	if out == nil {
+		out = []models.Actor{}
+	}
+	return out, rows.Err()
+}
+
+// LoadImagesList mirrors Movie.imagesList.
+func (r *Repository) LoadImagesList(ctx context.Context, movieID uuid.UUID) ([]models.MovieImage, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, version, image_type, image_url FROM movies_images WHERE movie_id = $1`, movieID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []models.MovieImage
+	for rows.Next() {
+		var img models.MovieImage
+		if err := rows.Scan(&img.ID, &img.Version, &img.ImageType, &img.ImageURL); err != nil {
+			return nil, err
+		}
+		out = append(out, img)
+	}
+	if out == nil {
+		out = []models.MovieImage{}
+	}
+	return out, rows.Err()
+}
+
+// LoadMovieComments mirrors Movie.movieComments (used only inside the full
+// Movie JSON returned by /get-movie-details — the comments list/pagination
+// endpoints use GetNext10Comments below instead).
+func (r *Repository) LoadMovieComments(ctx context.Context, movieID uuid.UUID) ([]models.MovieComment, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, version, comment_text, author_username, author_full_name, author_img_url,
+			author_id, rating, created_at
+		FROM movies_comments WHERE movie_id = $1 ORDER BY created_at DESC`, movieID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanComments(rows)
+}
+
+// InsertMovie mirrors GenerateMoviesService.saveMovie + Movie.addAllImages:
+// one movie row, its images, and the movies_actors links to already-managed
+// actor ids. Runs in a transaction since it's several statements that must
+// land together.
+func (r *Repository) InsertMovie(ctx context.Context, m *models.Movie, castActorIDs []uuid.UUID) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if m.ID == uuid.Nil {
+		m.ID = uuid.New()
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO movies (id, version, title, poster_img_url, special_text, trailer_url,
+			search_tag, genres, description, release_date, tmdb_rating, background_img_url, created_at,
+			video_url, tmdb_id, vidm_player, fmoon_player, abs_player, vidme_player, players_checked, trailer_urls)
+		VALUES ($1,0,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+		m.ID, m.Title, m.PosterImgURL, m.SpecialText, m.TrailerURL,
+		m.SearchTag, m.Genres, m.Description, m.ReleaseDate, m.TmdbRating, m.BackgroundImgURL, m.CreatedAt,
+		m.VideoURL, m.TmdbID, m.VidmPlayer, m.FmoonPlayer, m.AbsPlayer, m.VidmePlayer, m.PlayersChecked, encodeStringList(m.TrailerURLs),
+	)
+	if err != nil {
+		return err
+	}
+
+	for _, img := range m.ImagesList {
+		if img.ID == uuid.Nil {
+			img.ID = uuid.New()
+		}
+		_, err = tx.Exec(ctx,
+			`INSERT INTO movies_images (id, version, image_type, image_url, movie_id) VALUES ($1,0,$2,$3,$4)`,
+			img.ID, img.ImageType, img.ImageURL, m.ID)
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, actorID := range castActorIDs {
+		_, err = tx.Exec(ctx,
+			`INSERT INTO movies_actors (movie_id, actor_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+			m.ID, actorID)
+		if err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit(ctx)
+}
+
+// UpdateTmdbID mirrors MovieService.davai()'s single-column save.
+func (r *Repository) UpdateTmdbID(ctx context.Context, id uuid.UUID, tmdbID string) error {
+	_, err := r.pool.Exec(ctx, "UPDATE movies SET tmdb_id = $2 WHERE id = $1", id, tmdbID)
+	return err
+}
+
+// UpdateTrailerURL mirrors MovieService.saveToDB (the addTrailers temp job).
+func (r *Repository) UpdateTrailerURL(ctx context.Context, id uuid.UUID, trailerURL string) error {
+	_, err := r.pool.Exec(ctx, "UPDATE movies SET trailer_url = $2 WHERE id = $1", id, trailerURL)
+	return err
+}
+
+// GetAllMovies mirrors the temp-code MovieRepository.getAllMovies /
+// getAllMoviesWithVideoURLs, used only by the addTrailers/davai debug routes.
+func (r *Repository) GetAllMoviesBasic(ctx context.Context) ([]struct {
+	ID       uuid.UUID
+	VideoURL string
+}, error) {
+	rows, err := r.pool.Query(ctx, "SELECT id, video_url FROM movies")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []struct {
+		ID       uuid.UUID
+		VideoURL string
+	}
+	for rows.Next() {
+		var row struct {
+			ID       uuid.UUID
+			VideoURL string
+		}
+		if err := rows.Scan(&row.ID, &row.VideoURL); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
