@@ -300,10 +300,16 @@ func (r *Repository) LoadCastList(ctx context.Context, movieID uuid.UUID) ([]mod
 	return out, rows.Err()
 }
 
-// LoadImagesList mirrors Movie.imagesList.
+// LoadImagesList mirrors Movie.imagesList. version is COALESCE'd to 0: a
+// batch of ~464 legacy movies (pre-dating this Go rewrite) has NULL version
+// on every one of their movies_images rows, which used to make this scan
+// fail outright — since version here is just Hibernate's optimistic-lock
+// column (never read by any caller), defaulting a missing value to 0 is
+// harmless and fixes /get-movie-details 500ing for all of them (e.g. The
+// Social Network, Parasite, Parasite in Love).
 func (r *Repository) LoadImagesList(ctx context.Context, movieID uuid.UUID) ([]models.MovieImage, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, version, image_type, image_url FROM movies_images WHERE movie_id = $1`, movieID)
+		`SELECT id, COALESCE(version, 0), image_type, image_url FROM movies_images WHERE movie_id = $1`, movieID)
 	if err != nil {
 		return nil, err
 	}
@@ -325,10 +331,11 @@ func (r *Repository) LoadImagesList(ctx context.Context, movieID uuid.UUID) ([]m
 
 // LoadMovieComments mirrors Movie.movieComments (used only inside the full
 // Movie JSON returned by /get-movie-details — the comments list/pagination
-// endpoints use GetNext10Comments below instead).
+// endpoints use GetNext10Comments below instead). version is COALESCE'd to 0
+// for the same reason as LoadImagesList: legacy rows can have a NULL version.
 func (r *Repository) LoadMovieComments(ctx context.Context, movieID uuid.UUID) ([]models.MovieComment, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, version, comment_text, author_username, author_full_name, author_img_url,
+		SELECT id, COALESCE(version, 0), comment_text, author_username, author_full_name, author_img_url,
 			author_id, rating, created_at
 		FROM movies_comments WHERE movie_id = $1 ORDER BY created_at DESC`, movieID)
 	if err != nil {

@@ -29,7 +29,7 @@ func scanComments(rows pgx.Rows) ([]models.MovieComment, error) {
 // GetNext10Comments mirrors MovieRepository.getNext10Comments.
 func (r *Repository) GetNext10Comments(ctx context.Context, offset int, movieID uuid.UUID) ([]models.MovieComment, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, version, comment_text, author_username, author_full_name, author_img_url,
+		SELECT id, COALESCE(version, 0), comment_text, author_username, author_full_name, author_img_url,
 			author_id, rating, created_at
 		FROM movies_comments
 		WHERE movie_id = $1
