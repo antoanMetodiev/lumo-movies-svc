@@ -104,3 +104,58 @@ func TestWriteServiceError_UnknownError_500(t *testing.T) {
 		t.Errorf("status = %d, want 500 for an unrecognized error", rec.Code)
 	}
 }
+
+// --- getNext10Comments / getMovieCommentsReactions: id-parsing failures
+// return before ever calling h.svc, so these are safe to exercise with a
+// nil Service/GenerateService (a real call would need a database). ---
+
+func TestGetNext10Comments_InvalidMovieID_Returns500(t *testing.T) {
+	h := &Handlers{}
+	r := httptest.NewRequest(http.MethodGet, "/get-next-10-movie-comments?currentCinemaRecordId=not-a-uuid", nil)
+	rec := httptest.NewRecorder()
+
+	h.getNext10Comments(rec, r)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500 for an invalid currentCinemaRecordId", rec.Code)
+	}
+}
+
+func TestGetNext10Comments_MissingMovieID_Returns500(t *testing.T) {
+	h := &Handlers{}
+	r := httptest.NewRequest(http.MethodGet, "/get-next-10-movie-comments", nil)
+	rec := httptest.NewRecorder()
+
+	h.getNext10Comments(rec, r)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500 when currentCinemaRecordId is missing entirely", rec.Code)
+	}
+}
+
+func TestGetMovieCommentsReactions_InvalidCommentID_Returns500(t *testing.T) {
+	h := &Handlers{}
+	r := httptest.NewRequest(http.MethodGet, "/get-movie-comments-reactions?commentIds=not-a-uuid", nil)
+	rec := httptest.NewRecorder()
+
+	h.getMovieCommentsReactions(rec, r)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500 for an invalid id in commentIds", rec.Code)
+	}
+}
+
+// TestGetMovieCommentsReactions_OneValidOneInvalid_Returns500 documents that
+// a single bad id anywhere in the comma-separated list fails the whole
+// request, matching the loop's early return on the first parse error.
+func TestGetMovieCommentsReactions_OneValidOneInvalid_Returns500(t *testing.T) {
+	h := &Handlers{}
+	r := httptest.NewRequest(http.MethodGet, "/get-movie-comments-reactions?commentIds=550e8400-e29b-41d4-a716-446655440000,not-a-uuid", nil)
+	rec := httptest.NewRecorder()
+
+	h.getMovieCommentsReactions(rec, r)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500 when any id in the list fails to parse", rec.Code)
+	}
+}
