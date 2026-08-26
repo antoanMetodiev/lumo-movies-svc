@@ -258,10 +258,17 @@ func (r *Repository) FindActorLatestMovies(ctx context.Context, imdbID string) (
 	return out, rows.Err()
 }
 
-func (r *Repository) SearchMoviesMatchingResults(ctx context.Context, searchTitle string) ([]models.CinemaRecordResponse, error) {
+// SearchMoviesMatchingResults is the autocomplete-style search backing
+// search-movies-matching-results — paginated via limit/offset so callers
+// (e.g. the "add titles" search in a playlist) can page through more than
+// one screenful of matches instead of being stuck with a hard 5-row cap.
+// ORDER BY is required for LIMIT/OFFSET to paginate deterministically —
+// without it, Postgres is free to return rows in a different order between
+// calls, which would skip or duplicate rows across pages.
+func (r *Repository) SearchMoviesMatchingResults(ctx context.Context, searchTitle string, limit, offset int) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_rating
-		 FROM movies WHERE title ILIKE '%' || $1 || '%' LIMIT 5`, searchTitle)
+		 FROM movies WHERE title ILIKE '%' || $1 || '%' ORDER BY title ASC LIMIT $2 OFFSET $3`, searchTitle, limit, offset)
 	if err != nil {
 		return nil, err
 	}

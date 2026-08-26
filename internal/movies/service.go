@@ -91,8 +91,8 @@ func (s *Service) GetDiscoverMoviesCount(ctx context.Context, genre, year, actor
 	return s.repo.DiscoverMoviesCount(ctx, genre, year, actorName)
 }
 
-func (s *Service) SearchMoviesMatchingResults(ctx context.Context, title string) ([]models.CinemaRecordResponse, error) {
-	return s.repo.SearchMoviesMatchingResults(ctx, title)
+func (s *Service) SearchMoviesMatchingResults(ctx context.Context, title string, limit, offset int) ([]models.CinemaRecordResponse, error) {
+	return s.repo.SearchMoviesMatchingResults(ctx, title, limit, offset)
 }
 
 func (s *Service) GetActorLatestMovies(ctx context.Context, imdbID string) ([]models.ActorLatestMovies, error) {

@@ -451,7 +451,7 @@ func TestDiscoverMovies_SortOldest(t *testing.T) {
 
 // --- SearchMoviesMatchingResults ---
 
-func TestSearchMoviesMatchingResults_LimitsToFive(t *testing.T) {
+func TestSearchMoviesMatchingResults_PaginatesViaLimitOffset(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()
 
@@ -462,12 +462,20 @@ func TestSearchMoviesMatchingResults_LimitsToFive(t *testing.T) {
 		}
 	}
 
-	got, err := repo.SearchMoviesMatchingResults(ctx, "Matchable")
+	firstPage, err := repo.SearchMoviesMatchingResults(ctx, "Matchable", 5, 0)
 	if err != nil {
 		t.Fatalf("SearchMoviesMatchingResults() error = %v", err)
 	}
-	if len(got) != 5 {
-		t.Errorf("SearchMoviesMatchingResults() len = %d, want 5 (hardcoded LIMIT 5)", len(got))
+	if len(firstPage) != 5 {
+		t.Errorf("SearchMoviesMatchingResults(limit=5, offset=0) len = %d, want 5", len(firstPage))
+	}
+
+	secondPage, err := repo.SearchMoviesMatchingResults(ctx, "Matchable", 5, 5)
+	if err != nil {
+		t.Fatalf("SearchMoviesMatchingResults() error = %v", err)
+	}
+	if len(secondPage) != 2 {
+		t.Errorf("SearchMoviesMatchingResults(limit=5, offset=5) len = %d, want 2 (7 total - 5 already paged)", len(secondPage))
 	}
 }
 
