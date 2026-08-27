@@ -27,14 +27,14 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 
 func scanCinemaRecordResponse(row pgx.CollectableRow) (models.CinemaRecordResponse, error) {
 	var c models.CinemaRecordResponse
-	err := row.Scan(&c.ID, &c.Title, &c.PosterImgURL, &c.ReleaseDate, &c.VideoURL, &c.TmdbRating)
+	err := row.Scan(&c.ID, &c.Title, &c.PosterImgURL, &c.ReleaseDate, &c.VideoURL, &c.TmdbID, &c.TmdbRating)
 	return c, err
 }
 
 // GetThirtyMoviesRawData mirrors MovieRepository.getThirthyMoviesRawData.
 func (r *Repository) GetThirtyMoviesRawData(ctx context.Context, size, offset int) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_rating
+		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_id, tmdb_rating
 		 FROM movies ORDER BY created_at DESC LIMIT $1 OFFSET $2`, size, offset)
 	if err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func (r *Repository) FindMoviesCountByTitle(ctx context.Context, title string) (
 // FindByTitleOrSearchTag mirrors findByTitleOrSearchTagContainingIgnoreCase.
 func (r *Repository) FindByTitleOrSearchTag(ctx context.Context, title string) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_rating
+		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_id, tmdb_rating
 		 FROM movies WHERE title ILIKE '%' || $1 || '%'`, title)
 	if err != nil {
 		return nil, err
@@ -73,7 +73,7 @@ func (r *Repository) FindMoviesCountByGenre(ctx context.Context, genre string) (
 
 func (r *Repository) FindByGenreNextTwentyMovies(ctx context.Context, genre string, size, offset int) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_rating
+		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_id, tmdb_rating
 		 FROM movies WHERE LOWER(genres) LIKE LOWER('%' || $1 || '%')
 		 ORDER BY created_at DESC LIMIT $2 OFFSET $3`, genre, size, offset)
 	if err != nil {
@@ -87,7 +87,7 @@ func (r *Repository) FindByGenreNextTwentyMovies(ctx context.Context, genre stri
 // including the tmdb_rating NULLIF+CAST sort trick (it's stored as text).
 func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, size, offset int) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT m.id, m.title, m.poster_img_url, m.release_date, m.video_url, m.tmdb_rating
+		SELECT m.id, m.title, m.poster_img_url, m.release_date, m.video_url, m.tmdb_id, m.tmdb_rating
 		FROM movies m
 		WHERE ($1::text IS NULL OR LOWER(m.genres) LIKE LOWER('%' || $1 || '%'))
 		AND ($2::text IS NULL OR m.release_date LIKE $2 || '%')
@@ -163,6 +163,22 @@ func (r *Repository) FindByVideoURLSuffix(ctx context.Context, tmdbIDSuffix stri
 	return &m, nil
 }
 
+// FindByTmdbID loads a movie's own columns by the tmdb_id column directly.
+// This is now the primary lookup path for GetConcreteMovieDetails — records
+// are being backfilled with a real tmdb_id, and once a row has one it's an
+// exact, indexable match instead of the brittle video_url suffix scan below.
+func (r *Repository) FindByTmdbID(ctx context.Context, tmdbID string) (*models.Movie, error) {
+	row := r.pool.QueryRow(ctx, movieColumnsSQL+" FROM movies WHERE tmdb_id = $1", tmdbID)
+	m, err := scanMovie(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &m, nil
+}
+
 // FindByID loads a movie's own columns by primary key.
 func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*models.Movie, error) {
 	row := r.pool.QueryRow(ctx, movieColumnsSQL+" FROM movies WHERE id = $1", id)
@@ -178,7 +194,7 @@ func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*models.Movie,
 
 const movieColumnsSQL = `SELECT id, version, title, poster_img_url, special_text, trailer_url,
 	search_tag, genres, description, release_date, tmdb_rating, background_img_url, created_at,
-	video_url, tmdb_id, vidm_player, fmoon_player, abs_player, vidme_player, players_checked, trailer_urls`
+	video_url, tmdb_id, vidm_player, players_checked, trailer_urls`
 
 func scanMovie(row pgx.Row) (models.Movie, error) {
 	var m models.Movie
@@ -186,7 +202,7 @@ func scanMovie(row pgx.Row) (models.Movie, error) {
 	err := row.Scan(
 		&m.ID, &m.Version, &m.Title, &m.PosterImgURL, &m.SpecialText, &m.TrailerURL,
 		&m.SearchTag, &m.Genres, &m.Description, &m.ReleaseDate, &m.TmdbRating, &m.BackgroundImgURL, &m.CreatedAt,
-		&m.VideoURL, &m.TmdbID, &m.VidmPlayer, &m.FmoonPlayer, &m.AbsPlayer, &m.VidmePlayer, &m.PlayersChecked, &trailerURLsRaw,
+		&m.VideoURL, &m.TmdbID, &m.VidmPlayer, &m.PlayersChecked, &trailerURLsRaw,
 	)
 	if err != nil {
 		return m, err
@@ -267,7 +283,7 @@ func (r *Repository) FindActorLatestMovies(ctx context.Context, imdbID string) (
 // calls, which would skip or duplicate rows across pages.
 func (r *Repository) SearchMoviesMatchingResults(ctx context.Context, searchTitle string, limit, offset int) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_rating
+		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_id, tmdb_rating
 		 FROM movies WHERE title ILIKE '%' || $1 || '%' ORDER BY title ASC LIMIT $2 OFFSET $3`, searchTitle, limit, offset)
 	if err != nil {
 		return nil, err
@@ -370,11 +386,11 @@ func (r *Repository) InsertMovie(ctx context.Context, m *models.Movie, castActor
 	_, err = tx.Exec(ctx, `
 		INSERT INTO movies (id, version, title, poster_img_url, special_text, trailer_url,
 			search_tag, genres, description, release_date, tmdb_rating, background_img_url, created_at,
-			video_url, tmdb_id, vidm_player, fmoon_player, abs_player, vidme_player, players_checked, trailer_urls)
+			video_url, tmdb_id, vidm_player, players_checked, trailer_urls)
 		VALUES ($1,0,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
 		m.ID, m.Title, m.PosterImgURL, m.SpecialText, m.TrailerURL,
 		m.SearchTag, m.Genres, m.Description, m.ReleaseDate, m.TmdbRating, m.BackgroundImgURL, m.CreatedAt,
-		m.VideoURL, m.TmdbID, m.VidmPlayer, m.FmoonPlayer, m.AbsPlayer, m.VidmePlayer, m.PlayersChecked, encodeStringList(m.TrailerURLs),
+		m.VideoURL, m.TmdbID, m.VidmPlayer, m.PlayersChecked, encodeStringList(m.TrailerURLs),
 	)
 	if err != nil {
 		return err

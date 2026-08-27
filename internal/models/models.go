@@ -107,9 +107,6 @@ type Movie struct {
 	VideoURL       string         `json:"videoURL"`
 	TmdbID         *string        `json:"tmdbId"`
 	VidmPlayer     *string        `json:"vidmPlayer"`
-	FmoonPlayer    *string        `json:"fmoonPlayer"`
-	AbsPlayer      *string        `json:"absPlayer"`
-	VidmePlayer    *string        `json:"vidmePlayer"`
 	PlayersChecked bool           `json:"playersChecked"`
 	ImagesList     []MovieImage   `json:"imagesList"`
 	MovieComments  []MovieComment `json:"movieComments"`
@@ -139,13 +136,19 @@ type TrendingMovie struct {
 }
 
 // CinemaRecordResponse mirrors feather.models.dtos.CinemaRecordResponse —
-// the slim shape used by every list/search/discover endpoint.
+// the slim shape used by every list/search/discover endpoint. TmdbID is a
+// deliberate addition over the Java DTO: the frontend used to derive a
+// movie's id by parsing the trailing number off VideoURL, which breaks for
+// any row where video_url is missing/blank. Records are being backfilled
+// with a real tmdb_id column, so it's exposed here to let the frontend use
+// it directly instead.
 type CinemaRecordResponse struct {
 	ID           uuid.UUID `json:"id"`
 	Title        string    `json:"title"`
 	PosterImgURL string    `json:"posterImgURL"`
 	ReleaseDate  *string   `json:"releaseDate"`
 	VideoURL     string    `json:"videoURL"`
+	TmdbID       *string   `json:"tmdbId"`
 	TmdbRating   *string   `json:"tmdbRating"`
 }
 
