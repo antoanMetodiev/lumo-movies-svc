@@ -73,6 +73,9 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /discover-movies-count", h.discoverMoviesCount)
 	mux.HandleFunc("GET /suggest-movie-actors", h.suggestMovieActors)
 
+	mux.HandleFunc("GET /get50moviesWithoutSubtitles", h.getMoviesWithoutSubtitles)
+	mux.HandleFunc("POST /add-subtitles", h.addSubtitles)
+
 	mux.HandleFunc("DELETE /delete-movie-comment", h.deleteMovieComment)
 	mux.HandleFunc("PUT /update-movie-comment", h.updateMovieComment)
 	mux.HandleFunc("GET /get-next-10-movie-comments", h.getNext10Comments)
@@ -281,6 +284,44 @@ func (h *Handlers) suggestMovieActors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, results)
+}
+
+// --- Subtitle-checking pipeline endpoints ---
+
+func (h *Handlers) getMoviesWithoutSubtitles(w http.ResponseWriter, r *http.Request) {
+	results, err := h.svc.GetMoviesWithoutSubtitles(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+type addSubtitlesRequest struct {
+	TmdbID         string `json:"tmdbId"`
+	VidmPlayerURL  string `json:"vidmPlayerUrl"`
+	PlayersChecked bool   `json:"playersChecked"`
+}
+
+func (h *Handlers) addSubtitles(w http.ResponseWriter, r *http.Request) {
+	var req addSubtitlesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if req.TmdbID == "" {
+		http.Error(w, "tmdbId is required", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.svc.AddSubtitles(r.Context(), req.TmdbID, req.VidmPlayerURL, req.PlayersChecked); err != nil {
+		if err == ErrMovieNotFound {
+			http.Error(w, "Movie not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 }
 
 // --- Comments endpoints (protected: delete/update/post/react) ---

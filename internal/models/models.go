@@ -152,6 +152,16 @@ type CinemaRecordResponse struct {
 	TmdbRating   *string   `json:"tmdbRating"`
 }
 
+// SubtitleCandidate is the slim shape returned by
+// GET /get50moviesWithoutSubtitles — just enough for the subtitle-checking
+// pipeline to look a movie up (by TmdbID, via POST /add-subtitles) without
+// pulling the whole Movie row.
+type SubtitleCandidate struct {
+	TmdbID string `json:"tmdbId"`
+	Title  string `json:"title"`
+	Year   string `json:"year"`
+}
+
 // ActorLatestMovies mirrors feather.models.dtos.ActorLatestMovies — note the
 // literal all-caps "TYPE" JSON key: Java's field is `private String TYPE`,
 // and java.beans.Introspector.decapitalize() leaves an all-caps property

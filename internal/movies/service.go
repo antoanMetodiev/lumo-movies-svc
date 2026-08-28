@@ -106,6 +106,24 @@ func (s *Service) GetActorLatestMovies(ctx context.Context, imdbID string) ([]mo
 	return s.repo.FindActorLatestMovies(ctx, imdbID)
 }
 
+// GetMoviesWithoutSubtitles backs GET /get50moviesWithoutSubtitles.
+func (s *Service) GetMoviesWithoutSubtitles(ctx context.Context) ([]models.SubtitleCandidate, error) {
+	return s.repo.FindMoviesWithoutSubtitles(ctx)
+}
+
+// AddSubtitles backs POST /add-subtitles: saves the checked vidm player URL
+// (and the players-checked flag) onto the movie matching tmdbID.
+func (s *Service) AddSubtitles(ctx context.Context, tmdbID, vidmPlayerURL string, playersChecked bool) error {
+	found, err := s.repo.UpdateSubtitlesByTmdbID(ctx, tmdbID, vidmPlayerURL, playersChecked)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrMovieNotFound
+	}
+	return nil
+}
+
 // GetNext10Comments mirrors MovieService.getNext10Comments: `order` is
 // 1-based, converted to an offset the same way the Java code did.
 func (s *Service) GetNext10Comments(ctx context.Context, order int, movieID uuid.UUID) ([]models.MovieComment, error) {

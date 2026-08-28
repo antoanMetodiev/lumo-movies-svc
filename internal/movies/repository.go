@@ -420,6 +420,51 @@ func (r *Repository) InsertMovie(ctx context.Context, m *models.Movie, castActor
 	return tx.Commit(ctx)
 }
 
+// FindMoviesWithoutSubtitles backs GET /get50moviesWithoutSubtitles: up to 50
+// movies still awaiting a players check. Only rows with a tmdb_id are
+// eligible — that's the sole key AddSubtitles/UpdateSubtitlesByTmdbID has to
+// save the checked player back, so a row without one can't round-trip.
+func (r *Repository) FindMoviesWithoutSubtitles(ctx context.Context) ([]models.SubtitleCandidate, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT tmdb_id, title, release_date FROM movies
+		WHERE players_checked = false AND tmdb_id IS NOT NULL
+		ORDER BY created_at ASC
+		LIMIT 50`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []models.SubtitleCandidate{}
+	for rows.Next() {
+		var tmdbID, title string
+		var releaseDate *string
+		if err := rows.Scan(&tmdbID, &title, &releaseDate); err != nil {
+			return nil, err
+		}
+		year := ""
+		if releaseDate != nil && len(*releaseDate) >= 4 {
+			year = (*releaseDate)[:4]
+		}
+		out = append(out, models.SubtitleCandidate{TmdbID: tmdbID, Title: title, Year: year})
+	}
+	return out, rows.Err()
+}
+
+// UpdateSubtitlesByTmdbID backs POST /add-subtitles: looks the movie up by
+// tmdb_id and saves the checked player fields onto it in one statement. The
+// bool return reports whether a row actually matched, so the handler can
+// tell "saved" from "no such tmdbId" apart.
+func (r *Repository) UpdateSubtitlesByTmdbID(ctx context.Context, tmdbID, vidmPlayerURL string, playersChecked bool) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
+		"UPDATE movies SET vidm_player = $2, players_checked = $3 WHERE tmdb_id = $1",
+		tmdbID, vidmPlayerURL, playersChecked)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // UpdateTmdbID mirrors MovieService.davai()'s single-column save.
 func (r *Repository) UpdateTmdbID(ctx context.Context, id uuid.UUID, tmdbID string) error {
 	_, err := r.pool.Exec(ctx, "UPDATE movies SET tmdb_id = $2 WHERE id = $1", id, tmdbID)
