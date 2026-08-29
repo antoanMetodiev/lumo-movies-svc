@@ -372,6 +372,13 @@ func (r *Repository) LoadMovieComments(ctx context.Context, movieID uuid.UUID) (
 // one movie row, its images, and the movies_actors links to already-managed
 // actor ids. Runs in a transaction since it's several statements that must
 // land together.
+//
+// The VALUES tuple below previously listed $1 through $20 against only 18
+// columns (3 stray extra placeholders past the 17 actual args, id included)
+// — Postgres rejects that outright at prepare time ("INSERT has more
+// expressions than target columns", SQLSTATE 42601), so every call here was
+// failing before ever reaching the images/cast inserts below. Fixed to the
+// correct $1..$17.
 func (r *Repository) InsertMovie(ctx context.Context, m *models.Movie, castActorIDs []uuid.UUID) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -387,7 +394,7 @@ func (r *Repository) InsertMovie(ctx context.Context, m *models.Movie, castActor
 		INSERT INTO movies (id, version, title, poster_img_url, special_text, trailer_url,
 			search_tag, genres, description, release_date, tmdb_rating, background_img_url, created_at,
 			video_url, tmdb_id, vidm_player, players_checked, trailer_urls)
-		VALUES ($1,0,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+		VALUES ($1,0,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
 		m.ID, m.Title, m.PosterImgURL, m.SpecialText, m.TrailerURL,
 		m.SearchTag, m.Genres, m.Description, m.ReleaseDate, m.TmdbRating, m.BackgroundImgURL, m.CreatedAt,
 		m.VideoURL, m.TmdbID, m.VidmPlayer, m.PlayersChecked, encodeStringList(m.TrailerURLs),
