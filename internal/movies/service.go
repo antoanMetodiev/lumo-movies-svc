@@ -111,6 +111,14 @@ func (s *Service) GetMoviesWithoutSubtitles(ctx context.Context) ([]models.Subti
 	return s.repo.FindMoviesWithoutSubtitles(ctx)
 }
 
+// GetRecentMoviesForSubtitleRecheck backs GET /get-recent-movies-for-subtitle-recheck:
+// movies released in the last `months` months, up to and including today.
+func (s *Service) GetRecentMoviesForSubtitleRecheck(ctx context.Context, months int, now time.Time) ([]models.SubtitleCandidate, error) {
+	until := now.UTC().Format("2006-01-02")
+	since := now.UTC().AddDate(0, -months, 0).Format("2006-01-02")
+	return s.repo.FindRecentMoviesForSubtitleRecheck(ctx, since, until)
+}
+
 // AddSubtitles backs POST /add-subtitles: saves the checked vidm player URL
 // (and the players-checked flag) onto the movie matching tmdbID.
 func (s *Service) AddSubtitles(ctx context.Context, tmdbID, vidmPlayerURL string, playersChecked bool) error {

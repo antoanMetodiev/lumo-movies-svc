@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -75,6 +76,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /get50moviesWithoutSubtitles", h.getMoviesWithoutSubtitles)
 	mux.HandleFunc("POST /add-subtitles", h.addSubtitles)
+	mux.HandleFunc("GET /get-recent-movies-for-subtitle-recheck", h.getRecentMoviesForSubtitleRecheck)
 
 	mux.HandleFunc("DELETE /delete-movie-comment", h.deleteMovieComment)
 	mux.HandleFunc("PUT /update-movie-comment", h.updateMovieComment)
@@ -290,6 +292,19 @@ func (h *Handlers) suggestMovieActors(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) getMoviesWithoutSubtitles(w http.ResponseWriter, r *http.Request) {
 	results, err := h.svc.GetMoviesWithoutSubtitles(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+// getRecentMoviesForSubtitleRecheck lets lumo-movies-subtitles-svc's
+// periodic recheck revisit fresh releases it already checked once. ?months
+// defaults to 6 and is clamped to 1..24.
+func (h *Handlers) getRecentMoviesForSubtitleRecheck(w http.ResponseWriter, r *http.Request) {
+	months := min(max(queryInt(r, "months", 6), 1), 24)
+	results, err := h.svc.GetRecentMoviesForSubtitleRecheck(r.Context(), months, time.Now())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

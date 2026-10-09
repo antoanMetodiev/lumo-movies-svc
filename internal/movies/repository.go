@@ -458,6 +458,43 @@ func (r *Repository) FindMoviesWithoutSubtitles(ctx context.Context) ([]models.S
 	return out, rows.Err()
 }
 
+// FindRecentMoviesForSubtitleRecheck backs GET /get-recent-movies-for-subtitle-recheck:
+// every movie with a tmdb_id released between since and until (inclusive,
+// both "YYYY-MM-DD"), newest first, whether or not it's already been
+// checked. Fresh releases often aren't on FilmiZip yet, or are there without
+// a Bulgarian subtitle, the first time the scraper looks — once
+// players_checked is true, FindMoviesWithoutSubtitles never hands them out
+// again, so this is the scraper's only way back to them. Which of these
+// already have a subtitle lives in a separate database the scraper owns, so
+// filtering those out is left to it. release_date is always written as
+// TMDB's "YYYY-MM-DD" (see generate.go), so plain text comparison orders it
+// correctly.
+func (r *Repository) FindRecentMoviesForSubtitleRecheck(ctx context.Context, since, until string) ([]models.SubtitleCandidate, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT tmdb_id, title, release_date FROM movies
+		WHERE tmdb_id IS NOT NULL
+		  AND release_date >= $1 AND release_date <= $2
+		ORDER BY release_date DESC
+		LIMIT 500`, since, until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []models.SubtitleCandidate{}
+	for rows.Next() {
+		var tmdbID, title, releaseDate string
+		if err := rows.Scan(&tmdbID, &title, &releaseDate); err != nil {
+			return nil, err
+		}
+		if len(releaseDate) < 4 {
+			continue
+		}
+		out = append(out, models.SubtitleCandidate{TmdbID: tmdbID, Title: title, Year: releaseDate[:4]})
+	}
+	return out, rows.Err()
+}
+
 // UpdateSubtitlesByTmdbID backs POST /add-subtitles: looks the movie up by
 // tmdb_id and saves the checked player fields onto it in one statement. The
 // bool return reports whether a row actually matched, so the handler can

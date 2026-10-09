@@ -2,6 +2,7 @@ package movies
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -588,5 +589,48 @@ func TestGetAllMoviesBasic(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Errorf("GetAllMoviesBasic() len = %d, want 2", len(got))
+	}
+}
+
+// --- FindRecentMoviesForSubtitleRecheck ---
+
+func TestFindRecentMoviesForSubtitleRecheck_OnlyInWindowWithTmdbID_NewestFirst(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	insert := func(title, tmdbID, releaseDate string, checked bool) {
+		t.Helper()
+		m := newTestMovie(title, "https://vidsrc.icu/embed/movie/"+title)
+		m.ReleaseDate = testStrp(releaseDate)
+		if tmdbID != "" {
+			m.TmdbID = testStrp(tmdbID)
+		}
+		m.PlayersChecked = checked
+		if err := repo.InsertMovie(ctx, m, nil); err != nil {
+			t.Fatalf("InsertMovie(%q) error = %v", title, err)
+		}
+	}
+	insert("old", "1", "2026-01-31", true)       // before the window
+	insert("older-in", "2", "2026-02-01", true)  // window start, inclusive
+	insert("newer-in", "3", "2026-07-15", false) // inside, not yet checked
+	insert("today", "4", "2026-08-01", true)     // window end, inclusive
+	insert("future", "5", "2026-08-02", false)   // not released yet
+	insert("no-tmdb", "", "2026-05-01", true)    // can't round-trip without tmdb_id
+
+	got, err := repo.FindRecentMoviesForSubtitleRecheck(ctx, "2026-02-01", "2026-08-01")
+	if err != nil {
+		t.Fatalf("FindRecentMoviesForSubtitleRecheck() error = %v", err)
+	}
+
+	var ids []string
+	for _, c := range got {
+		ids = append(ids, c.TmdbID)
+		if c.Year != "2026" {
+			t.Errorf("tmdbId %s Year = %q, want %q", c.TmdbID, c.Year, "2026")
+		}
+	}
+	want := []string{"4", "3", "2"}
+	if strings.Join(ids, ",") != strings.Join(want, ",") {
+		t.Errorf("tmdbIds = %v, want %v", ids, want)
 	}
 }
