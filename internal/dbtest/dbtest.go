@@ -132,13 +132,30 @@ CREATE TABLE trending_movies (
 	trailer_video_url   text NOT NULL,
 	logo_url            text
 );
+
+-- TMDB translations (tools/translations-backfill creates the real one).
+CREATE TABLE title_translations (
+	kind               text NOT NULL,
+	tmdb_id            text NOT NULL,
+	locale             text NOT NULL,
+	title              text,
+	description        text,
+	special_text       text,
+	poster_img_url     text,
+	background_img_url text,
+	logo_url           text,
+	trailer_url        text,
+	media_checked      boolean NOT NULL DEFAULT false,
+	updated_at         timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (kind, tmdb_id, locale)
+);
 `
 
 // allTables lists every table Reset truncates, in no particular order —
 // TRUNCATE ... CASCADE in a single statement handles FK dependencies itself.
 var allTables = []string{
 	"movie_comment_reactions", "movies_comments", "movies_images", "movies_actors",
-	"trending_movies", "movies", "actors",
+	"trending_movies", "movies", "actors", "title_translations",
 }
 
 // Start launches a fresh Postgres container, applies schema, and returns a
