@@ -20,6 +20,7 @@ import (
 	"lumo-movies-svc/internal/authmw"
 	"lumo-movies-svc/internal/config"
 	"lumo-movies-svc/internal/dbx"
+	"lumo-movies-svc/internal/i18n"
 	"lumo-movies-svc/internal/metrics"
 	"lumo-movies-svc/internal/movies"
 	"lumo-movies-svc/internal/reqlog"
@@ -59,11 +60,12 @@ func main() {
 	moviesRepo := movies.NewRepository(pool)
 	generateSvc := movies.NewGenerateService(tmdbClient, moviesRepo, actorsRepo)
 	moviesSvc := movies.NewService(moviesRepo, generateSvc)
-	moviesHandlers := movies.NewHandlers(moviesSvc, generateSvc)
+	translator := i18n.New(pool, "movie")
+	moviesHandlers := movies.NewHandlers(moviesSvc, generateSvc).WithTranslator(translator)
 
 	trendingRepo := trending.NewRepository(pool)
 	trendingSvc := trending.NewService(tmdbClient, trendingRepo, moviesRepo, generateSvc)
-	trendingHandlers := trending.NewHandlers(trendingSvc)
+	trendingHandlers := trending.NewHandlers(trendingSvc).WithTranslator(translator)
 
 	mux := http.NewServeMux()
 	moviesHandlers.Register(mux)

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"lumo-movies-svc/internal/authmw"
+	"lumo-movies-svc/internal/i18n"
 )
 
 // Handlers mirrors MovieController + MovieCommentsController — same paths,
@@ -20,10 +21,17 @@ import (
 type Handlers struct {
 	svc *Service
 	gen *GenerateService
+	tr  *i18n.Translator
 }
 
 func NewHandlers(svc *Service, gen *GenerateService) *Handlers {
 	return &Handlers{svc: svc, gen: gen}
+}
+
+// WithTranslator turns on ?lang=bg|el|es for the catalog's read endpoints.
+func (h *Handlers) WithTranslator(tr *i18n.Translator) *Handlers {
+	h.tr = tr
+	return h
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -133,7 +141,7 @@ func (h *Handlers) searchMoviesMatchingResults(w http.ResponseWriter, r *http.Re
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, results)
+	h.tr.WriteJSON(w, r, results)
 }
 
 func (h *Handlers) actorLatestMovies(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +151,7 @@ func (h *Handlers) actorLatestMovies(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, results)
+	h.tr.WriteJSON(w, r, results)
 }
 
 func (h *Handlers) getSearchedMoviesCount(w http.ResponseWriter, r *http.Request) {
@@ -161,7 +169,7 @@ func (h *Handlers) getMoviesByTitle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, results)
+	h.tr.WriteJSON(w, r, results)
 }
 
 func (h *Handlers) getMoviesCountByGenre(w http.ResponseWriter, r *http.Request) {
@@ -183,7 +191,7 @@ func (h *Handlers) getNextTwentyMoviesByGenre(w http.ResponseWriter, r *http.Req
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, results)
+	h.tr.WriteJSON(w, r, results)
 }
 
 func (h *Handlers) getMovieDetails(w http.ResponseWriter, r *http.Request) {
@@ -197,7 +205,7 @@ func (h *Handlers) getMovieDetails(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, movie)
+	h.tr.WriteJSON(w, r, movie)
 }
 
 func (h *Handlers) getNextThirtyMovies(w http.ResponseWriter, r *http.Request) {
@@ -209,7 +217,7 @@ func (h *Handlers) getNextThirtyMovies(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, results)
+	h.tr.WriteJSON(w, r, results)
 }
 
 func (h *Handlers) searchMovies(w http.ResponseWriter, r *http.Request) {
@@ -262,7 +270,7 @@ func (h *Handlers) discoverMovies(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, results)
+	h.tr.WriteJSON(w, r, results)
 }
 
 func (h *Handlers) discoverMoviesCount(w http.ResponseWriter, r *http.Request) {

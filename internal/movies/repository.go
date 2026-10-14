@@ -45,10 +45,12 @@ func (r *Repository) GetThirtyMoviesRawData(ctx context.Context, size, offset in
 
 // FindMoviesCountByTitle mirrors
 // findMoviesCountByTitleOrSearchTagContainingIgnoreCase (which, despite the
-// name, only ever checked `title`).
+// name, only ever checked `title`). Like FindByTitleOrSearchTag and
+// SearchMoviesMatchingResults, it also matches the Bulgarian / Greek /
+// Spanish titles in title_translations ("Генезис" finds Inception).
 func (r *Repository) FindMoviesCountByTitle(ctx context.Context, title string) (int64, error) {
 	var count int64
-	err := r.pool.QueryRow(ctx, `SELECT count(*) FROM movies WHERE title ILIKE '%' || $1 || '%'`, title).Scan(&count)
+	err := r.pool.QueryRow(ctx, `SELECT count(*) FROM movies WHERE (title ILIKE '%' || $1 || '%' OR tmdb_id IN (SELECT tmdb_id FROM title_translations WHERE kind = 'movie' AND title ILIKE '%' || $1 || '%'))`, title).Scan(&count)
 	return count, err
 }
 
@@ -56,7 +58,7 @@ func (r *Repository) FindMoviesCountByTitle(ctx context.Context, title string) (
 func (r *Repository) FindByTitleOrSearchTag(ctx context.Context, title string) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_id, tmdb_rating
-		 FROM movies WHERE title ILIKE '%' || $1 || '%'`, title)
+		 FROM movies WHERE (title ILIKE '%' || $1 || '%' OR tmdb_id IN (SELECT tmdb_id FROM title_translations WHERE kind = 'movie' AND title ILIKE '%' || $1 || '%'))`, title)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +286,7 @@ func (r *Repository) FindActorLatestMovies(ctx context.Context, imdbID string) (
 func (r *Repository) SearchMoviesMatchingResults(ctx context.Context, searchTitle string, limit, offset int) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_id, tmdb_rating
-		 FROM movies WHERE title ILIKE '%' || $1 || '%' ORDER BY title ASC LIMIT $2 OFFSET $3`, searchTitle, limit, offset)
+		 FROM movies WHERE (title ILIKE '%' || $1 || '%' OR tmdb_id IN (SELECT tmdb_id FROM title_translations WHERE kind = 'movie' AND title ILIKE '%' || $1 || '%')) ORDER BY title ASC LIMIT $2 OFFSET $3`, searchTitle, limit, offset)
 	if err != nil {
 		return nil, err
 	}

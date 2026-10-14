@@ -1,17 +1,25 @@
 package trending
 
 import (
-	"encoding/json"
 	"log"
 	"net/http"
+
+	"lumo-movies-svc/internal/i18n"
 )
 
 type Handlers struct {
 	svc *Service
+	tr  *i18n.Translator
 }
 
 func NewHandlers(svc *Service) *Handlers {
 	return &Handlers{svc: svc}
+}
+
+// WithTranslator turns on ?lang=bg|el|es for GET /get-trending-movies.
+func (h *Handlers) WithTranslator(tr *i18n.Translator) *Handlers {
+	h.tr = tr
+	return h
 }
 
 func (h *Handlers) Register(mux *http.ServeMux) {
@@ -35,8 +43,7 @@ func (h *Handlers) getTrendingMovies(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(list)
+	h.tr.WriteJSON(w, r, list)
 }
 
 func (h *Handlers) findNewTrendingMovies(w http.ResponseWriter, r *http.Request) {
