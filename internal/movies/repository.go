@@ -245,7 +245,7 @@ func (r *Repository) Count(ctx context.Context) (int64, error) {
 // FindActorLatestMovies mirrors MovieRepository.findActorLatestMovies.
 func (r *Repository) FindActorLatestMovies(ctx context.Context, imdbID string) ([]models.ActorLatestMovies, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT m.video_url, m.poster_img_url, m.title, m.tmdb_rating, m.release_date
+		SELECT m.video_url, m.poster_img_url, m.title, m.tmdb_rating, m.release_date, m.tmdb_id
 		FROM movies m
 		JOIN movies_actors ma ON ma.movie_id = m.id
 		JOIN actors a ON ma.actor_id = a.id
@@ -258,8 +258,8 @@ func (r *Repository) FindActorLatestMovies(ctx context.Context, imdbID string) (
 	var out []models.ActorLatestMovies
 	for rows.Next() {
 		var a models.ActorLatestMovies
-		var tmdbRating, releaseDate *string
-		if err := rows.Scan(&a.VideoURL, &a.PosterURL, &a.Title, &tmdbRating, &releaseDate); err != nil {
+		var tmdbRating, releaseDate, tmdbID *string
+		if err := rows.Scan(&a.VideoURL, &a.PosterURL, &a.Title, &tmdbRating, &releaseDate, &tmdbID); err != nil {
 			return nil, err
 		}
 		if tmdbRating != nil {
@@ -267,6 +267,9 @@ func (r *Repository) FindActorLatestMovies(ctx context.Context, imdbID string) (
 		}
 		if releaseDate != nil {
 			a.ReleaseDate = *releaseDate
+		}
+		if tmdbID != nil {
+			a.TmdbID = *tmdbID
 		}
 		a.Type = "MOVIE"
 		out = append(out, a)

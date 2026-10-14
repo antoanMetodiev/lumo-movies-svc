@@ -60,15 +60,15 @@ type MovieImage struct {
 // reference) is omitted; `rating` is legacy/unused by every current caller
 // but kept for wire compatibility with anything else reading this JSON.
 type MovieComment struct {
-	ID              uuid.UUID `json:"id"`
-	Version         int64     `json:"version"`
-	CommentText     string    `json:"commentText"`
-	AuthorUsername  string    `json:"authorUsername"`
-	AuthorFullName  string    `json:"authorFullName"`
-	AuthorImgURL    *string   `json:"authorImgURL"`
-	AuthorID        string    `json:"authorId"`
-	Rating          *float64  `json:"rating"`
-	CreatedAt       string    `json:"createdAt"`
+	ID             uuid.UUID `json:"id"`
+	Version        int64     `json:"version"`
+	CommentText    string    `json:"commentText"`
+	AuthorUsername string    `json:"authorUsername"`
+	AuthorFullName string    `json:"authorFullName"`
+	AuthorImgURL   *string   `json:"authorImgURL"`
+	AuthorID       string    `json:"authorId"`
+	Rating         *float64  `json:"rating"`
+	CreatedAt      string    `json:"createdAt"`
 }
 
 // CommentReaction mirrors feather.models.entities.CommentReaction.
@@ -87,8 +87,8 @@ type CommentReaction struct {
 // class fields, flattened — Jackson serializes inherited getters the same
 // way as the subclass's own, so the JSON is flat too.
 type Movie struct {
-	ID       uuid.UUID `json:"id"`
-	Version  int64     `json:"version"`
+	ID      uuid.UUID `json:"id"`
+	Version int64     `json:"version"`
 
 	// CinemaRecord (base class) fields:
 	Title            string    `json:"title"`
@@ -115,8 +115,8 @@ type Movie struct {
 
 // TrendingMovie mirrors feather.models.entities.TrendingMovie.
 type TrendingMovie struct {
-	ID       uuid.UUID `json:"id"`
-	Version  int64     `json:"version"`
+	ID      uuid.UUID `json:"id"`
+	Version int64     `json:"version"`
 
 	Title            string    `json:"title"`
 	PosterImgURL     string    `json:"posterImgURL"`
@@ -130,9 +130,9 @@ type TrendingMovie struct {
 	BackgroundImgURL *string   `json:"backgroundImg_URL"`
 	CreatedAt        time.Time `json:"createdAt"`
 
-	MovieID        string `json:"movieId"`
-	TrailerVideoURL string `json:"trailerVideoURL"`
-	LogoURL        *string `json:"logoURL"`
+	MovieID         string  `json:"movieId"`
+	TrailerVideoURL string  `json:"trailerVideoURL"`
+	LogoURL         *string `json:"logoURL"`
 }
 
 // CinemaRecordResponse mirrors feather.models.dtos.CinemaRecordResponse —
@@ -167,6 +167,7 @@ type SubtitleCandidate struct {
 // and java.beans.Introspector.decapitalize() leaves an all-caps property
 // name untouched, so Jackson emits "TYPE", not "type".
 type ActorLatestMovies struct {
+	TmdbID      string `json:"tmdbId"`
 	VideoURL    string `json:"videoURL"`
 	PosterURL   string `json:"posterURL"`
 	Title       string `json:"title"`
