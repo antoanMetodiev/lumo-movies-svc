@@ -5,6 +5,7 @@ package trending
 import (
 	"context"
 	"errors"
+	"lumo-movies-svc/internal/enrich"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -82,7 +83,13 @@ func (r *Repository) Save(ctx context.Context, t *models.TrendingMovie) error {
 		t.ID, t.Title, t.PosterImgURL, t.SpecialText, t.TrailerURL,
 		t.SearchTag, t.Genres, t.Description, t.ReleaseDate, t.TmdbRating, t.BackgroundImgURL, t.CreatedAt,
 		t.MovieID, t.TrailerVideoURL, t.LogoURL)
-	return err
+	if err != nil {
+		return err
+	}
+	// Translations, artwork and facts for the new title — in the background
+	// (internal/enrich); the sync in tools/translations-backfill catches misses.
+	enrich.Title(r.pool, "movie", t.MovieID)
+	return nil
 }
 
 // DeleteAll mirrors JpaRepository.deleteAll() as called by removeTrendingMovies.

@@ -76,6 +76,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /get-next-twenty-movies-by-genre", h.getNextTwentyMoviesByGenre)
 	mux.HandleFunc("GET /get-movie-details", h.getMovieDetails)
 	mux.HandleFunc("GET /get-movie-titles", h.getMovieTitles)
+	mux.HandleFunc("GET /get-movie-facts", h.getMovieFacts)
 	mux.HandleFunc("GET /get-next-thirty-movies", h.getNextThirtyMovies)
 	mux.HandleFunc("POST /search-movies", h.searchMovies)
 	mux.HandleFunc("GET /get-all-movies-count", h.getAllMoviesCount)
