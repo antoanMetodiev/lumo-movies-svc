@@ -73,6 +73,7 @@ CREATE TABLE movies (
 	abs_player          text,
 	vidme_player        text,
 	players_checked     boolean NOT NULL DEFAULT false,
+	subtitle_checked_by text[]  NOT NULL DEFAULT '{}',
 	trailer_urls        text NOT NULL DEFAULT '{}'
 );
 

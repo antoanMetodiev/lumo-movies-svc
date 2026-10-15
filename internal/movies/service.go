@@ -120,8 +120,27 @@ func (s *Service) GetRecentMoviesForSubtitleRecheck(ctx context.Context, months 
 }
 
 // GetMoviesForSubtitleBackfill backs GET /get-movies-for-subtitle-backfill.
-func (s *Service) GetMoviesForSubtitleBackfill(ctx context.Context, after string, limit int) ([]models.SubtitleCandidate, error) {
-	return s.repo.FindMoviesForSubtitleBackfill(ctx, after, limit)
+func (s *Service) GetMoviesForSubtitleBackfill(ctx context.Context, after string, limit int, provider string) ([]models.SubtitleCandidate, error) {
+	return s.repo.FindMoviesForSubtitleBackfill(ctx, after, limit, provider)
+}
+
+// SubtitleProviders are the names POST /mark-subtitle-checked accepts.
+var SubtitleProviders = map[string]bool{
+	"ZenoPlay":     true,
+	"FilmiZip":     true,
+	"VsichkiFilmi": true,
+}
+
+// MarkSubtitleChecked backs POST /mark-subtitle-checked.
+func (s *Service) MarkSubtitleChecked(ctx context.Context, tmdbID, provider string) error {
+	found, err := s.repo.MarkSubtitleChecked(ctx, tmdbID, provider)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrMovieNotFound
+	}
+	return nil
 }
 
 // AddSubtitles backs POST /add-subtitles: saves the checked vidm player URL

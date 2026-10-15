@@ -88,6 +88,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /add-subtitles", h.addSubtitles)
 	mux.HandleFunc("GET /get-recent-movies-for-subtitle-recheck", h.getRecentMoviesForSubtitleRecheck)
 	mux.HandleFunc("GET /get-movies-for-subtitle-backfill", h.getMoviesForSubtitleBackfill)
+	mux.HandleFunc("POST /mark-subtitle-checked", h.markSubtitleChecked)
 
 	mux.HandleFunc("DELETE /delete-movie-comment", h.deleteMovieComment)
 	mux.HandleFunc("PUT /update-movie-comment", h.updateMovieComment)
@@ -324,17 +325,54 @@ func (h *Handlers) getRecentMoviesForSubtitleRecheck(w http.ResponseWriter, r *h
 }
 
 // getMoviesForSubtitleBackfill pages through the whole catalog for
-// lumo-movies-subtitles-svc's one-off backfill: ?after=<last tmdbId of the
-// previous page> (empty for the first), ?limit defaults to 200, clamped to
-// 1..1000. An empty array means the end.
+// lumo-movies-subtitles-svc's backfill: ?after=<last tmdbId of the previous
+// page> (empty for the first), ?limit defaults to 200, clamped to 1..1000,
+// ?provider=<name> leaves out the movies that provider already checked. An
+// empty array means the end.
 func (h *Handlers) getMoviesForSubtitleBackfill(w http.ResponseWriter, r *http.Request) {
 	limit := min(max(queryInt(r, "limit", 200), 1), 1000)
-	results, err := h.svc.GetMoviesForSubtitleBackfill(r.Context(), r.URL.Query().Get("after"), limit)
+	provider := r.URL.Query().Get("provider")
+	if provider != "" && !SubtitleProviders[provider] {
+		http.Error(w, "unknown provider", http.StatusBadRequest)
+		return
+	}
+	results, err := h.svc.GetMoviesForSubtitleBackfill(r.Context(), r.URL.Query().Get("after"), limit, provider)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, results)
+}
+
+type markSubtitleCheckedRequest struct {
+	TmdbID   string `json:"tmdbId"`
+	Provider string `json:"provider"`
+}
+
+// markSubtitleChecked records that a subtitle provider looked the movie up
+// — lumo-movies-subtitles-svc calls it after every lookup that got a real
+// answer (found, not on the site, no Bulgarian subtitle), never after an
+// error, so failed lookups get retried.
+func (h *Handlers) markSubtitleChecked(w http.ResponseWriter, r *http.Request) {
+	var req markSubtitleCheckedRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if req.TmdbID == "" || !SubtitleProviders[req.Provider] {
+		http.Error(w, "tmdbId and a known provider are required", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.svc.MarkSubtitleChecked(r.Context(), req.TmdbID, req.Provider); err != nil {
+		if err == ErrMovieNotFound {
+			http.Error(w, "Movie not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 type addSubtitlesRequest struct {

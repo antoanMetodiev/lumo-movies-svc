@@ -511,21 +511,42 @@ func (r *Repository) FindRecentMoviesForSubtitleRecheck(ctx context.Context, sin
 // one page of every movie with a tmdb_id, checked or not, keyset-paginated
 // by tmdb_id (text order) — pass the last page's final TmdbID as after, ""
 // for the first page. One row per tmdb_id even if the catalog has duplicates.
-// Like the recheck list, filtering out the ones that already have a subtitle
-// is left to the scraper, which owns that database.
-func (r *Repository) FindMoviesForSubtitleBackfill(ctx context.Context, after string, limit int) ([]models.SubtitleCandidate, error) {
+// With a provider, movies that provider has already looked up
+// (subtitle_checked_by, see MarkSubtitleChecked) are left out; "" means no
+// filter. Like the recheck list, filtering out the ones that already have a
+// subtitle is left to the scraper, which owns that database.
+func (r *Repository) FindMoviesForSubtitleBackfill(ctx context.Context, after string, limit int, provider string) ([]models.SubtitleCandidate, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT DISTINCT ON (m.tmdb_id)
 		       m.tmdb_id, m.title, m.release_date, f.original_title, f.original_language
 		FROM movies m
 		LEFT JOIN title_facts f ON f.kind = 'movie' AND f.tmdb_id = m.tmdb_id
 		WHERE m.tmdb_id IS NOT NULL AND m.tmdb_id > $1
+		  AND ($3 = '' OR NOT ($3 = ANY(m.subtitle_checked_by)))
 		ORDER BY m.tmdb_id, m.created_at
-		LIMIT $2`, after, limit)
+		LIMIT $2`, after, limit, provider)
 	if err != nil {
 		return nil, err
 	}
 	return scanSubtitleCandidates(rows)
+}
+
+// MarkSubtitleChecked backs POST /mark-subtitle-checked: records that a
+// subtitle provider has looked the movie up (found a subtitle or not), so
+// the backfill doesn't hand it to that provider again. Idempotent. The bool
+// reports whether any row has that tmdb_id.
+func (r *Repository) MarkSubtitleChecked(ctx context.Context, tmdbID, provider string) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE movies
+		SET subtitle_checked_by = CASE
+			WHEN $2 = ANY(subtitle_checked_by) THEN subtitle_checked_by
+			ELSE array_append(subtitle_checked_by, $2)
+		END
+		WHERE tmdb_id = $1`, tmdbID, provider)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 // UpdateSubtitlesByTmdbID backs POST /add-subtitles: looks the movie up by

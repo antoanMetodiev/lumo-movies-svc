@@ -665,7 +665,7 @@ func TestFindMoviesForSubtitleBackfill_PagesByTmdbIDWithFacts(t *testing.T) {
 		t.Fatalf("insert title_facts: %v", err)
 	}
 
-	page1, err := repo.FindMoviesForSubtitleBackfill(ctx, "", 2)
+	page1, err := repo.FindMoviesForSubtitleBackfill(ctx, "", 2, "")
 	if err != nil {
 		t.Fatalf("FindMoviesForSubtitleBackfill() error = %v", err)
 	}
@@ -680,11 +680,66 @@ func TestFindMoviesForSubtitleBackfill_PagesByTmdbIDWithFacts(t *testing.T) {
 		t.Errorf("page1[1] = %+v, want original title/language from title_facts", got)
 	}
 
-	page2, err := repo.FindMoviesForSubtitleBackfill(ctx, page1[1].TmdbID, 2)
+	page2, err := repo.FindMoviesForSubtitleBackfill(ctx, page1[1].TmdbID, 2, "")
 	if err != nil {
 		t.Fatalf("FindMoviesForSubtitleBackfill() error = %v", err)
 	}
 	if len(page2) != 1 || page2[0].TmdbID != "30" || page2[0].OriginalTitle != nil {
 		t.Fatalf("page2 = %+v, want only tmdbId 30 without movie facts", page2)
+	}
+}
+
+// --- MarkSubtitleChecked ---
+
+func TestMarkSubtitleChecked_FiltersBackfillPerProvider(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	for _, id := range []string{"10", "20"} {
+		m := newTestMovie("m"+id, "https://vidsrc.icu/embed/movie/"+id)
+		m.ReleaseDate = testStrp("2001-05-04")
+		m.TmdbID = testStrp(id)
+		if err := repo.InsertMovie(ctx, m, nil); err != nil {
+			t.Fatalf("InsertMovie(%s) error = %v", id, err)
+		}
+	}
+
+	for i := 0; i < 2; i++ { // twice: must stay a single entry
+		if found, err := repo.MarkSubtitleChecked(ctx, "10", "ZenoPlay"); err != nil || !found {
+			t.Fatalf("MarkSubtitleChecked() = %v, %v; want true, nil", found, err)
+		}
+	}
+	if found, err := repo.MarkSubtitleChecked(ctx, "999", "ZenoPlay"); err != nil || found {
+		t.Fatalf("MarkSubtitleChecked(unknown) = %v, %v; want false, nil", found, err)
+	}
+
+	var checkedBy []string
+	if err := repo.pool.QueryRow(ctx, "SELECT subtitle_checked_by FROM movies WHERE tmdb_id = '10'").Scan(&checkedBy); err != nil {
+		t.Fatalf("read subtitle_checked_by: %v", err)
+	}
+	if strings.Join(checkedBy, ",") != "ZenoPlay" {
+		t.Errorf("subtitle_checked_by = %v, want [ZenoPlay]", checkedBy)
+	}
+
+	ids := func(provider string) string {
+		t.Helper()
+		got, err := repo.FindMoviesForSubtitleBackfill(ctx, "", 10, provider)
+		if err != nil {
+			t.Fatalf("FindMoviesForSubtitleBackfill(%q) error = %v", provider, err)
+		}
+		var out []string
+		for _, c := range got {
+			out = append(out, c.TmdbID)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := ids("ZenoPlay"); got != "20" {
+		t.Errorf("ZenoPlay backfill = %q, want %q", got, "20")
+	}
+	if got := ids("FilmiZip"); got != "10,20" {
+		t.Errorf("FilmiZip backfill = %q, want %q", got, "10,20")
+	}
+	if got := ids(""); got != "10,20" {
+		t.Errorf("unfiltered backfill = %q, want %q", got, "10,20")
 	}
 }
