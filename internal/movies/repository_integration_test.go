@@ -634,3 +634,57 @@ func TestFindRecentMoviesForSubtitleRecheck_OnlyInWindowWithTmdbID_NewestFirst(t
 		t.Errorf("tmdbIds = %v, want %v", ids, want)
 	}
 }
+
+// --- FindMoviesForSubtitleBackfill ---
+
+func TestFindMoviesForSubtitleBackfill_PagesByTmdbIDWithFacts(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	insert := func(title, tmdbID string, checked bool) {
+		t.Helper()
+		m := newTestMovie(title, "https://vidsrc.icu/embed/movie/"+title)
+		m.ReleaseDate = testStrp("2001-05-04")
+		if tmdbID != "" {
+			m.TmdbID = testStrp(tmdbID)
+		}
+		m.PlayersChecked = checked
+		if err := repo.InsertMovie(ctx, m, nil); err != nil {
+			t.Fatalf("InsertMovie(%q) error = %v", title, err)
+		}
+	}
+	insert("a", "10", true)
+	insert("b", "20", false)
+	insert("b-dup", "20", true) // duplicate tmdb_id: one row only
+	insert("c", "30", true)
+	insert("no-tmdb", "", true)
+
+	if _, err := repo.pool.Exec(ctx, `
+		INSERT INTO title_facts (kind, tmdb_id, original_title, original_language)
+		VALUES ('movie', '20', 'Amores perros', 'es'), ('tv', '30', 'Not this one', 'ja')`); err != nil {
+		t.Fatalf("insert title_facts: %v", err)
+	}
+
+	page1, err := repo.FindMoviesForSubtitleBackfill(ctx, "", 2)
+	if err != nil {
+		t.Fatalf("FindMoviesForSubtitleBackfill() error = %v", err)
+	}
+	if len(page1) != 2 || page1[0].TmdbID != "10" || page1[1].TmdbID != "20" {
+		t.Fatalf("page1 = %+v, want tmdbIds 10, 20", page1)
+	}
+	if page1[0].OriginalTitle != nil || page1[0].Year != "2001" {
+		t.Errorf("page1[0] = %+v, want no original title, year 2001", page1[0])
+	}
+	if got := page1[1]; got.OriginalTitle == nil || *got.OriginalTitle != "Amores perros" ||
+		got.OriginalLanguage == nil || *got.OriginalLanguage != "es" {
+		t.Errorf("page1[1] = %+v, want original title/language from title_facts", got)
+	}
+
+	page2, err := repo.FindMoviesForSubtitleBackfill(ctx, page1[1].TmdbID, 2)
+	if err != nil {
+		t.Fatalf("FindMoviesForSubtitleBackfill() error = %v", err)
+	}
+	if len(page2) != 1 || page2[0].TmdbID != "30" || page2[0].OriginalTitle != nil {
+		t.Fatalf("page2 = %+v, want only tmdbId 30 without movie facts", page2)
+	}
+}

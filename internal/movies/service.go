@@ -119,6 +119,11 @@ func (s *Service) GetRecentMoviesForSubtitleRecheck(ctx context.Context, months 
 	return s.repo.FindRecentMoviesForSubtitleRecheck(ctx, since, until)
 }
 
+// GetMoviesForSubtitleBackfill backs GET /get-movies-for-subtitle-backfill.
+func (s *Service) GetMoviesForSubtitleBackfill(ctx context.Context, after string, limit int) ([]models.SubtitleCandidate, error) {
+	return s.repo.FindMoviesForSubtitleBackfill(ctx, after, limit)
+}
+
 // AddSubtitles backs POST /add-subtitles: saves the checked vidm player URL
 // (and the players-checked flag) onto the movie matching tmdbID.
 func (s *Service) AddSubtitles(ctx context.Context, tmdbID, vidmPlayerURL string, playersChecked bool) error {

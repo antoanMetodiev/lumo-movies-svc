@@ -447,27 +447,35 @@ func (r *Repository) InsertMovie(ctx context.Context, m *models.Movie, castActor
 // save the checked player back, so a row without one can't round-trip.
 func (r *Repository) FindMoviesWithoutSubtitles(ctx context.Context) ([]models.SubtitleCandidate, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT tmdb_id, title, release_date FROM movies
-		WHERE players_checked = false AND tmdb_id IS NOT NULL
-		ORDER BY created_at ASC
+		SELECT m.tmdb_id, m.title, m.release_date, f.original_title, f.original_language
+		FROM movies m
+		LEFT JOIN title_facts f ON f.kind = 'movie' AND f.tmdb_id = m.tmdb_id
+		WHERE m.players_checked = false AND m.tmdb_id IS NOT NULL
+		ORDER BY m.created_at ASC
 		LIMIT 50`)
 	if err != nil {
 		return nil, err
 	}
+	return scanSubtitleCandidates(rows)
+}
+
+// scanSubtitleCandidates reads (tmdb_id, title, release_date, original_title,
+// original_language) rows. Year is release_date's first 4 characters, ""
+// when it's missing.
+func scanSubtitleCandidates(rows pgx.Rows) ([]models.SubtitleCandidate, error) {
 	defer rows.Close()
 
 	out := []models.SubtitleCandidate{}
 	for rows.Next() {
-		var tmdbID, title string
+		var c models.SubtitleCandidate
 		var releaseDate *string
-		if err := rows.Scan(&tmdbID, &title, &releaseDate); err != nil {
+		if err := rows.Scan(&c.TmdbID, &c.Title, &releaseDate, &c.OriginalTitle, &c.OriginalLanguage); err != nil {
 			return nil, err
 		}
-		year := ""
 		if releaseDate != nil && len(*releaseDate) >= 4 {
-			year = (*releaseDate)[:4]
+			c.Year = (*releaseDate)[:4]
 		}
-		out = append(out, models.SubtitleCandidate{TmdbID: tmdbID, Title: title, Year: year})
+		out = append(out, c)
 	}
 	return out, rows.Err()
 }
@@ -485,28 +493,39 @@ func (r *Repository) FindMoviesWithoutSubtitles(ctx context.Context) ([]models.S
 // correctly.
 func (r *Repository) FindRecentMoviesForSubtitleRecheck(ctx context.Context, since, until string) ([]models.SubtitleCandidate, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT tmdb_id, title, release_date FROM movies
-		WHERE tmdb_id IS NOT NULL
-		  AND release_date >= $1 AND release_date <= $2
-		ORDER BY release_date DESC
+		SELECT m.tmdb_id, m.title, m.release_date, f.original_title, f.original_language
+		FROM movies m
+		LEFT JOIN title_facts f ON f.kind = 'movie' AND f.tmdb_id = m.tmdb_id
+		WHERE m.tmdb_id IS NOT NULL
+		  AND m.release_date >= $1 AND m.release_date <= $2
+		  AND length(m.release_date) >= 4
+		ORDER BY m.release_date DESC
 		LIMIT 500`, since, until)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	return scanSubtitleCandidates(rows)
+}
 
-	out := []models.SubtitleCandidate{}
-	for rows.Next() {
-		var tmdbID, title, releaseDate string
-		if err := rows.Scan(&tmdbID, &title, &releaseDate); err != nil {
-			return nil, err
-		}
-		if len(releaseDate) < 4 {
-			continue
-		}
-		out = append(out, models.SubtitleCandidate{TmdbID: tmdbID, Title: title, Year: releaseDate[:4]})
+// FindMoviesForSubtitleBackfill backs GET /get-movies-for-subtitle-backfill:
+// one page of every movie with a tmdb_id, checked or not, keyset-paginated
+// by tmdb_id (text order) — pass the last page's final TmdbID as after, ""
+// for the first page. One row per tmdb_id even if the catalog has duplicates.
+// Like the recheck list, filtering out the ones that already have a subtitle
+// is left to the scraper, which owns that database.
+func (r *Repository) FindMoviesForSubtitleBackfill(ctx context.Context, after string, limit int) ([]models.SubtitleCandidate, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT ON (m.tmdb_id)
+		       m.tmdb_id, m.title, m.release_date, f.original_title, f.original_language
+		FROM movies m
+		LEFT JOIN title_facts f ON f.kind = 'movie' AND f.tmdb_id = m.tmdb_id
+		WHERE m.tmdb_id IS NOT NULL AND m.tmdb_id > $1
+		ORDER BY m.tmdb_id, m.created_at
+		LIMIT $2`, after, limit)
+	if err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
+	return scanSubtitleCandidates(rows)
 }
 
 // UpdateSubtitlesByTmdbID backs POST /add-subtitles: looks the movie up by

@@ -149,13 +149,23 @@ CREATE TABLE title_translations (
 	updated_at         timestamptz NOT NULL DEFAULT now(),
 	PRIMARY KEY (kind, tmdb_id, locale)
 );
+
+-- TMDB facts (tools/translations-backfill creates the real one) — only the
+-- columns the subtitle pipeline reads.
+CREATE TABLE title_facts (
+	kind              text NOT NULL,
+	tmdb_id           text NOT NULL,
+	original_title    text,
+	original_language text,
+	PRIMARY KEY (kind, tmdb_id)
+);
 `
 
 // allTables lists every table Reset truncates, in no particular order —
 // TRUNCATE ... CASCADE in a single statement handles FK dependencies itself.
 var allTables = []string{
 	"movie_comment_reactions", "movies_comments", "movies_images", "movies_actors",
-	"trending_movies", "movies", "actors", "title_translations",
+	"trending_movies", "movies", "actors", "title_translations", "title_facts",
 }
 
 // Start launches a fresh Postgres container, applies schema, and returns a

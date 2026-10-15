@@ -153,13 +153,18 @@ type CinemaRecordResponse struct {
 }
 
 // SubtitleCandidate is the slim shape returned by
-// GET /get50moviesWithoutSubtitles — just enough for the subtitle-checking
-// pipeline to look a movie up (by TmdbID, via POST /add-subtitles) without
-// pulling the whole Movie row.
+// GET /get50moviesWithoutSubtitles (and the recheck/backfill lists) — just
+// enough for the subtitle-checking pipeline to look a movie up (by TmdbID,
+// via POST /add-subtitles) without pulling the whole Movie row.
+// OriginalTitle/OriginalLanguage come from title_facts (null until the
+// translations sync has reached the title): for a non-English film the
+// subtitle sites often only find it by its original title.
 type SubtitleCandidate struct {
-	TmdbID string `json:"tmdbId"`
-	Title  string `json:"title"`
-	Year   string `json:"year"`
+	TmdbID           string  `json:"tmdbId"`
+	Title            string  `json:"title"`
+	Year             string  `json:"year"`
+	OriginalTitle    *string `json:"originalTitle"`
+	OriginalLanguage *string `json:"originalLanguage"`
 }
 
 // ActorLatestMovies mirrors feather.models.dtos.ActorLatestMovies — note the

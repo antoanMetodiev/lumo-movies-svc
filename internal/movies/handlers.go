@@ -87,6 +87,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /get50moviesWithoutSubtitles", h.getMoviesWithoutSubtitles)
 	mux.HandleFunc("POST /add-subtitles", h.addSubtitles)
 	mux.HandleFunc("GET /get-recent-movies-for-subtitle-recheck", h.getRecentMoviesForSubtitleRecheck)
+	mux.HandleFunc("GET /get-movies-for-subtitle-backfill", h.getMoviesForSubtitleBackfill)
 
 	mux.HandleFunc("DELETE /delete-movie-comment", h.deleteMovieComment)
 	mux.HandleFunc("PUT /update-movie-comment", h.updateMovieComment)
@@ -315,6 +316,20 @@ func (h *Handlers) getMoviesWithoutSubtitles(w http.ResponseWriter, r *http.Requ
 func (h *Handlers) getRecentMoviesForSubtitleRecheck(w http.ResponseWriter, r *http.Request) {
 	months := min(max(queryInt(r, "months", 6), 1), 24)
 	results, err := h.svc.GetRecentMoviesForSubtitleRecheck(r.Context(), months, time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+// getMoviesForSubtitleBackfill pages through the whole catalog for
+// lumo-movies-subtitles-svc's one-off backfill: ?after=<last tmdbId of the
+// previous page> (empty for the first), ?limit defaults to 200, clamped to
+// 1..1000. An empty array means the end.
+func (h *Handlers) getMoviesForSubtitleBackfill(w http.ResponseWriter, r *http.Request) {
+	limit := min(max(queryInt(r, "limit", 200), 1), 1000)
+	results, err := h.svc.GetMoviesForSubtitleBackfill(r.Context(), r.URL.Query().Get("after"), limit)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
