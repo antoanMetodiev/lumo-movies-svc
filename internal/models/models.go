@@ -150,6 +150,9 @@ type CinemaRecordResponse struct {
 	VideoURL     string    `json:"videoURL"`
 	TmdbID       *string   `json:"tmdbId"`
 	TmdbRating   *string   `json:"tmdbRating"`
+	// Genres and SpecialText (the tagline) are shown on the website's list cards.
+	Genres      *string `json:"genres"`
+	SpecialText *string `json:"specialText"`
 }
 
 // SubtitleCandidate is the slim shape returned by
