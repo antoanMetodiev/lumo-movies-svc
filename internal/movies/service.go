@@ -143,10 +143,11 @@ func (s *Service) MarkSubtitleChecked(ctx context.Context, tmdbID, provider stri
 	return nil
 }
 
-// AddSubtitles backs POST /add-subtitles: saves the checked vidm player URL
-// (and the players-checked flag) onto the movie matching tmdbID.
-func (s *Service) AddSubtitles(ctx context.Context, tmdbID, vidmPlayerURL string, playersChecked bool) error {
-	found, err := s.repo.UpdateSubtitlesByTmdbID(ctx, tmdbID, vidmPlayerURL, playersChecked)
+// AddSubtitles backs POST /add-subtitles: saves the players-checked flag onto
+// the movie matching tmdbID. (The VIDM player URL the scraper used to send
+// isn't stored any more — nothing read it.)
+func (s *Service) AddSubtitles(ctx context.Context, tmdbID string, playersChecked bool) error {
+	found, err := s.repo.UpdateSubtitlesByTmdbID(ctx, tmdbID, playersChecked)
 	if err != nil {
 		return err
 	}

@@ -197,7 +197,7 @@ func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*models.Movie,
 
 const movieColumnsSQL = `SELECT id, version, title, poster_img_url, special_text, trailer_url,
 	search_tag, genres, description, release_date, tmdb_rating, background_img_url, created_at,
-	video_url, tmdb_id, vidm_player, players_checked, trailer_urls`
+	video_url, tmdb_id, players_checked, trailer_urls`
 
 func scanMovie(row pgx.Row) (models.Movie, error) {
 	var m models.Movie
@@ -205,7 +205,7 @@ func scanMovie(row pgx.Row) (models.Movie, error) {
 	err := row.Scan(
 		&m.ID, &m.Version, &m.Title, &m.PosterImgURL, &m.SpecialText, &m.TrailerURL,
 		&m.SearchTag, &m.Genres, &m.Description, &m.ReleaseDate, &m.TmdbRating, &m.BackgroundImgURL, &m.CreatedAt,
-		&m.VideoURL, &m.TmdbID, &m.VidmPlayer, &m.PlayersChecked, &trailerURLsRaw,
+		&m.VideoURL, &m.TmdbID, &m.PlayersChecked, &trailerURLsRaw,
 	)
 	if err != nil {
 		return m, err
@@ -399,11 +399,11 @@ func (r *Repository) InsertMovie(ctx context.Context, m *models.Movie, castActor
 	_, err = tx.Exec(ctx, `
 		INSERT INTO movies (id, version, title, poster_img_url, special_text, trailer_url,
 			search_tag, genres, description, release_date, tmdb_rating, background_img_url, created_at,
-			video_url, tmdb_id, vidm_player, players_checked, trailer_urls)
-		VALUES ($1,0,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+			video_url, tmdb_id, players_checked, trailer_urls)
+		VALUES ($1,0,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 		m.ID, m.Title, m.PosterImgURL, m.SpecialText, m.TrailerURL,
 		m.SearchTag, m.Genres, m.Description, m.ReleaseDate, m.TmdbRating, m.BackgroundImgURL, m.CreatedAt,
-		m.VideoURL, m.TmdbID, m.VidmPlayer, m.PlayersChecked, encodeStringList(m.TrailerURLs),
+		m.VideoURL, m.TmdbID, m.PlayersChecked, encodeStringList(m.TrailerURLs),
 	)
 	if err != nil {
 		return err
@@ -550,13 +550,13 @@ func (r *Repository) MarkSubtitleChecked(ctx context.Context, tmdbID, provider s
 }
 
 // UpdateSubtitlesByTmdbID backs POST /add-subtitles: looks the movie up by
-// tmdb_id and saves the checked player fields onto it in one statement. The
+// tmdb_id and saves the players-checked flag onto it in one statement. The
 // bool return reports whether a row actually matched, so the handler can
 // tell "saved" from "no such tmdbId" apart.
-func (r *Repository) UpdateSubtitlesByTmdbID(ctx context.Context, tmdbID, vidmPlayerURL string, playersChecked bool) (bool, error) {
+func (r *Repository) UpdateSubtitlesByTmdbID(ctx context.Context, tmdbID string, playersChecked bool) (bool, error) {
 	tag, err := r.pool.Exec(ctx,
-		"UPDATE movies SET vidm_player = $2, players_checked = $3 WHERE tmdb_id = $1",
-		tmdbID, vidmPlayerURL, playersChecked)
+		"UPDATE movies SET players_checked = $2 WHERE tmdb_id = $1",
+		tmdbID, playersChecked)
 	if err != nil {
 		return false, err
 	}

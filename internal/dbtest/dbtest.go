@@ -68,7 +68,6 @@ CREATE TABLE movies (
 	created_at          timestamptz NOT NULL,
 	video_url           text NOT NULL,
 	tmdb_id             text,
-	vidm_player         text,
 	fmoon_player        text,
 	abs_player          text,
 	vidme_player        text,

@@ -106,7 +106,6 @@ type Movie struct {
 	CastList       []Actor        `json:"castList"`
 	VideoURL       string         `json:"videoURL"`
 	TmdbID         *string        `json:"tmdbId"`
-	VidmPlayer     *string        `json:"vidmPlayer"`
 	PlayersChecked bool           `json:"playersChecked"`
 	ImagesList     []MovieImage   `json:"imagesList"`
 	MovieComments  []MovieComment `json:"movieComments"`

@@ -377,7 +377,6 @@ func (h *Handlers) markSubtitleChecked(w http.ResponseWriter, r *http.Request) {
 
 type addSubtitlesRequest struct {
 	TmdbID         string `json:"tmdbId"`
-	VidmPlayerURL  string `json:"vidmPlayerUrl"`
 	PlayersChecked bool   `json:"playersChecked"`
 }
 
@@ -392,7 +391,7 @@ func (h *Handlers) addSubtitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.AddSubtitles(r.Context(), req.TmdbID, req.VidmPlayerURL, req.PlayersChecked); err != nil {
+	if err := h.svc.AddSubtitles(r.Context(), req.TmdbID, req.PlayersChecked); err != nil {
 		if err == ErrMovieNotFound {
 			http.Error(w, "Movie not found", http.StatusNotFound)
 			return
