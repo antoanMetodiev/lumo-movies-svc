@@ -89,6 +89,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /get-recent-movies-for-subtitle-recheck", h.getRecentMoviesForSubtitleRecheck)
 	mux.HandleFunc("GET /get-movies-for-subtitle-backfill", h.getMoviesForSubtitleBackfill)
 	mux.HandleFunc("POST /mark-subtitle-checked", h.markSubtitleChecked)
+	mux.HandleFunc("POST /set-bg-audio-movies", h.setBgAudioMovies)
 
 	mux.HandleFunc("DELETE /delete-movie-comment", h.deleteMovieComment)
 	mux.HandleFunc("PUT /update-movie-comment", h.updateMovieComment)
@@ -269,7 +270,7 @@ func (h *Handlers) discoverMovies(w http.ResponseWriter, r *http.Request) {
 	page := queryInt(r, "page", 0)
 	size := queryInt(r, "size", 30)
 
-	results, err := h.svc.GetDiscoverMovies(r.Context(), genre, year, actorName, sort, page, size)
+	results, err := h.svc.GetDiscoverMovies(r.Context(), genre, year, actorName, sort, bgAudioFilter(r), page, size)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -282,12 +283,17 @@ func (h *Handlers) discoverMoviesCount(w http.ResponseWriter, r *http.Request) {
 	year := optStr(r, "year")
 	actorName := optStr(r, "actorName")
 
-	count, err := h.svc.GetDiscoverMoviesCount(r.Context(), genre, year, actorName)
+	count, err := h.svc.GetDiscoverMoviesCount(r.Context(), genre, year, actorName, bgAudioFilter(r))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, count)
+}
+
+// bgAudioFilter reads ?audio=bg: only movies with a Bulgarian dub.
+func bgAudioFilter(r *http.Request) bool {
+	return r.URL.Query().Get("audio") == "bg"
 }
 
 func (h *Handlers) suggestMovieActors(w http.ResponseWriter, r *http.Request) {
@@ -373,6 +379,33 @@ func (h *Handlers) markSubtitleChecked(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type setBgAudioMoviesRequest struct {
+	TmdbIDs []string `json:"tmdbIds"`
+}
+
+// setBgAudioMovies takes the TMDB ids of every movie in ZenoPlay's "БГ
+// Аудио" category (lumo-movies-subtitles-svc crawls it) and makes them the
+// movies flagged has_bg_audio. An empty list is refused: it would clear
+// every flag, and a crawl that found nothing is a broken crawl.
+func (h *Handlers) setBgAudioMovies(w http.ResponseWriter, r *http.Request) {
+	var req setBgAudioMoviesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if len(req.TmdbIDs) == 0 {
+		http.Error(w, "tmdbIds must not be empty", http.StatusBadRequest)
+		return
+	}
+
+	count, err := h.svc.SetBgAudioMovies(r.Context(), req.TmdbIDs)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]int64{"bgAudioMovies": count})
 }
 
 type addSubtitlesRequest struct {

@@ -88,7 +88,9 @@ func (r *Repository) FindByGenreNextTwentyMovies(ctx context.Context, genre stri
 
 // DiscoverMovies mirrors MovieRepository.discoverMovies — identical SQL,
 // including the tmdb_rating NULLIF+CAST sort trick (it's stored as text).
-func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, size, offset int) ([]models.CinemaRecordResponse, error) {
+// bgAudio keeps only the movies with a Bulgarian dub (has_bg_audio, see
+// SetBgAudioMovies).
+func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, bgAudio bool, size, offset int) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT m.id, m.title, m.poster_img_url, m.release_date, m.video_url, m.tmdb_id, m.tmdb_rating, m.genres, m.special_text
 		FROM movies m
@@ -98,13 +100,14 @@ func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName,
 		  SELECT 1 FROM movies_actors ma JOIN actors a ON a.id = ma.actor_id
 		  WHERE ma.movie_id = m.id AND LOWER(a.name_in_real_life) LIKE LOWER('%' || $3 || '%')
 		))
+		AND (NOT $7 OR m.has_bg_audio)
 		ORDER BY
 		  CASE WHEN $4 = 'top_rated' THEN CAST(NULLIF(m.tmdb_rating, '') AS DOUBLE PRECISION) END DESC NULLS LAST,
 		  CASE WHEN $4 = 'oldest' THEN m.release_date END ASC,
 		  CASE WHEN $4 = 'newest' OR $4 IS NULL THEN m.release_date END DESC,
 		  m.created_at DESC
 		LIMIT $5 OFFSET $6`,
-		genre, year, actorName, sort, size, offset)
+		genre, year, actorName, sort, size, offset, bgAudio)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +115,7 @@ func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName,
 	return pgx.CollectRows(rows, scanCinemaRecordResponse)
 }
 
-func (r *Repository) DiscoverMoviesCount(ctx context.Context, genre, year, actorName *string) (int64, error) {
+func (r *Repository) DiscoverMoviesCount(ctx context.Context, genre, year, actorName *string, bgAudio bool) (int64, error) {
 	var count int64
 	err := r.pool.QueryRow(ctx, `
 		SELECT COUNT(*) FROM movies m
@@ -121,7 +124,8 @@ func (r *Repository) DiscoverMoviesCount(ctx context.Context, genre, year, actor
 		AND ($3::text IS NULL OR EXISTS (
 		  SELECT 1 FROM movies_actors ma JOIN actors a ON a.id = ma.actor_id
 		  WHERE ma.movie_id = m.id AND LOWER(a.name_in_real_life) LIKE LOWER('%' || $3 || '%')
-		))`, genre, year, actorName).Scan(&count)
+		))
+		AND (NOT $4 OR m.has_bg_audio)`, genre, year, actorName, bgAudio).Scan(&count)
 	return count, err
 }
 
@@ -547,6 +551,23 @@ func (r *Repository) MarkSubtitleChecked(ctx context.Context, tmdbID, provider s
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// SetBgAudioMovies backs POST /set-bg-audio-movies: has_bg_audio becomes
+// true for exactly these tmdb_ids and false for every other movie — the list
+// is the whole of ZenoPlay's "БГ Аудио" category, as crawled by
+// lumo-movies-subtitles-svc. Only rows whose flag changes are written. The
+// count is how many movies have Bulgarian audio afterwards.
+func (r *Repository) SetBgAudioMovies(ctx context.Context, tmdbIDs []string) (int64, error) {
+	if _, err := r.pool.Exec(ctx, `
+		UPDATE movies
+		SET has_bg_audio = COALESCE(tmdb_id = ANY($1::text[]), false)
+		WHERE has_bg_audio IS DISTINCT FROM COALESCE(tmdb_id = ANY($1::text[]), false)`, tmdbIDs); err != nil {
+		return 0, err
+	}
+	var count int64
+	err := r.pool.QueryRow(ctx, "SELECT count(*) FROM movies WHERE has_bg_audio").Scan(&count)
+	return count, err
 }
 
 // UpdateSubtitlesByTmdbID backs POST /add-subtitles: looks the movie up by

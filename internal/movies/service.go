@@ -90,12 +90,17 @@ func (s *Service) GetNextTwentyMoviesByGenre(ctx context.Context, genre string, 
 	return s.repo.FindByGenreNextTwentyMovies(ctx, genre, size, page*size)
 }
 
-func (s *Service) GetDiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, page, size int) ([]models.CinemaRecordResponse, error) {
-	return s.repo.DiscoverMovies(ctx, genre, year, actorName, sort, size, page*size)
+func (s *Service) GetDiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, bgAudio bool, page, size int) ([]models.CinemaRecordResponse, error) {
+	return s.repo.DiscoverMovies(ctx, genre, year, actorName, sort, bgAudio, size, page*size)
 }
 
-func (s *Service) GetDiscoverMoviesCount(ctx context.Context, genre, year, actorName *string) (int64, error) {
-	return s.repo.DiscoverMoviesCount(ctx, genre, year, actorName)
+func (s *Service) GetDiscoverMoviesCount(ctx context.Context, genre, year, actorName *string, bgAudio bool) (int64, error) {
+	return s.repo.DiscoverMoviesCount(ctx, genre, year, actorName, bgAudio)
+}
+
+// SetBgAudioMovies backs POST /set-bg-audio-movies.
+func (s *Service) SetBgAudioMovies(ctx context.Context, tmdbIDs []string) (int64, error) {
+	return s.repo.SetBgAudioMovies(ctx, tmdbIDs)
 }
 
 func (s *Service) SearchMoviesMatchingResults(ctx context.Context, title string, limit, offset int) ([]models.CinemaRecordResponse, error) {

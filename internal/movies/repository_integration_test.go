@@ -361,7 +361,7 @@ func TestDiscoverMovies_FiltersByGenreYearAndActor(t *testing.T) {
 	genre := "sci-fi"
 	year := "2010"
 	actorName := "Christopher"
-	got, err := repo.DiscoverMovies(ctx, &genre, &year, &actorName, nil, 20, 0)
+	got, err := repo.DiscoverMovies(ctx, &genre, &year, &actorName, nil, false, 20, 0)
 	if err != nil {
 		t.Fatalf("DiscoverMovies() error = %v", err)
 	}
@@ -369,7 +369,7 @@ func TestDiscoverMovies_FiltersByGenreYearAndActor(t *testing.T) {
 		t.Errorf("DiscoverMovies(genre=sci-fi, year=2010, actor=Christopher) = %+v, want [Inception]", got)
 	}
 
-	count, err := repo.DiscoverMoviesCount(ctx, &genre, &year, &actorName)
+	count, err := repo.DiscoverMoviesCount(ctx, &genre, &year, &actorName, false)
 	if err != nil {
 		t.Fatalf("DiscoverMoviesCount() error = %v", err)
 	}
@@ -389,7 +389,7 @@ func TestDiscoverMovies_NilFiltersMatchEverything(t *testing.T) {
 		t.Fatalf("InsertMovie() error = %v", err)
 	}
 
-	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, nil, 20, 0)
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, nil, false, 20, 0)
 	if err != nil {
 		t.Fatalf("DiscoverMovies() error = %v", err)
 	}
@@ -415,7 +415,7 @@ func TestDiscoverMovies_SortTopRated(t *testing.T) {
 	}
 
 	sort := "top_rated"
-	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, &sort, 20, 0)
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, &sort, false, 20, 0)
 	if err != nil {
 		t.Fatalf("DiscoverMovies() error = %v", err)
 	}
@@ -441,7 +441,7 @@ func TestDiscoverMovies_SortOldest(t *testing.T) {
 	}
 
 	sort := "oldest"
-	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, &sort, 20, 0)
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, &sort, false, 20, 0)
 	if err != nil {
 		t.Fatalf("DiscoverMovies() error = %v", err)
 	}
@@ -741,5 +741,59 @@ func TestMarkSubtitleChecked_FiltersBackfillPerProvider(t *testing.T) {
 	}
 	if got := ids(""); got != "10,20" {
 		t.Errorf("unfiltered backfill = %q, want %q", got, "10,20")
+	}
+}
+
+// --- SetBgAudioMovies + the ?audio=bg filter ---
+
+func TestSetBgAudioMovies_FlagsExactlyTheListAndFiltersDiscover(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	dubbed := newTestMovie("The Housemaid", "https://vidsrc.icu/embed/movie/1368166")
+	dubbed.TmdbID = testStrp("1368166")
+	wasDubbed := newTestMovie("Brain on Fire", "https://vidsrc.icu/embed/movie/340027")
+	wasDubbed.TmdbID = testStrp("340027")
+	noTmdb := newTestMovie("No TMDB", "https://vidsrc.icu/embed/movie/x")
+	for _, m := range []*models.Movie{dubbed, wasDubbed, noTmdb} {
+		if err := repo.InsertMovie(ctx, m, nil); err != nil {
+			t.Fatalf("InsertMovie() error = %v", err)
+		}
+	}
+
+	if _, err := repo.SetBgAudioMovies(ctx, []string{"340027", "999"}); err != nil {
+		t.Fatalf("SetBgAudioMovies() error = %v", err)
+	}
+	// The next crawl: 340027 left the category, 1368166 joined it.
+	count, err := repo.SetBgAudioMovies(ctx, []string{"1368166", "999"})
+	if err != nil {
+		t.Fatalf("SetBgAudioMovies() error = %v", err)
+	}
+	if count != 1 {
+		t.Errorf("SetBgAudioMovies() count = %d, want 1", count)
+	}
+
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, nil, true, 20, 0)
+	if err != nil {
+		t.Fatalf("DiscoverMovies(bgAudio) error = %v", err)
+	}
+	if len(got) != 1 || got[0].Title != "The Housemaid" {
+		t.Errorf("DiscoverMovies(bgAudio) = %+v, want [The Housemaid]", got)
+	}
+
+	total, err := repo.DiscoverMoviesCount(ctx, nil, nil, nil, true)
+	if err != nil {
+		t.Fatalf("DiscoverMoviesCount(bgAudio) error = %v", err)
+	}
+	if total != 1 {
+		t.Errorf("DiscoverMoviesCount(bgAudio) = %d, want 1", total)
+	}
+
+	all, err := repo.DiscoverMoviesCount(ctx, nil, nil, nil, false)
+	if err != nil {
+		t.Fatalf("DiscoverMoviesCount() error = %v", err)
+	}
+	if all != 3 {
+		t.Errorf("DiscoverMoviesCount() = %d, want 3", all)
 	}
 }
