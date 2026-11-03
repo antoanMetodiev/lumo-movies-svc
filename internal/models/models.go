@@ -152,6 +152,8 @@ type CinemaRecordResponse struct {
 	// Genres and SpecialText (the tagline) are shown on the website's list cards.
 	Genres      *string `json:"genres"`
 	SpecialText *string `json:"specialText"`
+	// HasBgAudio drives the small "БГ аудио" badge on the list cards.
+	HasBgAudio bool `json:"hasBgAudio"`
 }
 
 // SubtitleCandidate is the slim shape returned by
