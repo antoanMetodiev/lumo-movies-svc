@@ -83,6 +83,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /discover-movies", h.discoverMovies)
 	mux.HandleFunc("GET /discover-movies-count", h.discoverMoviesCount)
 	mux.HandleFunc("GET /suggest-movie-actors", h.suggestMovieActors)
+	mux.HandleFunc("GET /get-actor", h.getActor)
 
 	mux.HandleFunc("GET /get50moviesWithoutSubtitles", h.getMoviesWithoutSubtitles)
 	mux.HandleFunc("POST /add-subtitles", h.addSubtitles)
@@ -535,4 +536,19 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	default:
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+// getActor serves one actor by IMDb id — translated on ?lang — so the actor
+// page can show the visitor's current language (and open without a castList).
+func (h *Handlers) getActor(w http.ResponseWriter, r *http.Request) {
+	actor, err := h.gen.actorsRepo.FindByIMDBID(r.Context(), r.URL.Query().Get("imdbId"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if actor == nil {
+		http.NotFound(w, r)
+		return
+	}
+	h.tr.WriteJSON(w, r, actor)
 }
