@@ -89,6 +89,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /add-subtitles", h.addSubtitles)
 	mux.HandleFunc("GET /get-recent-movies-for-subtitle-recheck", h.getRecentMoviesForSubtitleRecheck)
 	mux.HandleFunc("GET /get-movies-for-subtitle-backfill", h.getMoviesForSubtitleBackfill)
+	mux.HandleFunc("GET /get-newest-movies-for-subtitle-fallback", h.getNewestMoviesForSubtitleFallback)
 	mux.HandleFunc("POST /mark-subtitle-checked", h.markSubtitleChecked)
 	mux.HandleFunc("POST /set-bg-audio-movies", h.setBgAudioMovies)
 
@@ -334,7 +335,8 @@ func (h *Handlers) getRecentMoviesForSubtitleRecheck(w http.ResponseWriter, r *h
 // getMoviesForSubtitleBackfill pages through the whole catalog for
 // lumo-movies-subtitles-svc's backfill: ?after=<last tmdbId of the previous
 // page> (empty for the first), ?limit defaults to 200, clamped to 1..1000,
-// ?provider=<name> leaves out the movies that provider already checked. An
+// ?provider=<name> leaves out the movies that provider already checked,
+// ?checkedBy=<a>,<b> keeps only movies all of those already checked. An
 // empty array means the end.
 func (h *Handlers) getMoviesForSubtitleBackfill(w http.ResponseWriter, r *http.Request) {
 	limit := min(max(queryInt(r, "limit", 200), 1), 1000)
@@ -343,7 +345,58 @@ func (h *Handlers) getMoviesForSubtitleBackfill(w http.ResponseWriter, r *http.R
 		http.Error(w, "unknown provider", http.StatusBadRequest)
 		return
 	}
-	results, err := h.svc.GetMoviesForSubtitleBackfill(r.Context(), r.URL.Query().Get("after"), limit, provider)
+	checkedBy, ok := checkedByParam(r)
+	if !ok {
+		http.Error(w, "unknown provider in checkedBy", http.StatusBadRequest)
+		return
+	}
+	results, err := h.svc.GetMoviesForSubtitleBackfill(r.Context(), r.URL.Query().Get("after"), limit, provider, checkedBy)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, results)
+}
+
+// checkedByParam reads ?checkedBy=<provider>,<provider>: only titles every
+// one of those providers has already checked are returned. Unknown names
+// are rejected; empty means no filter.
+func checkedByParam(r *http.Request) ([]string, bool) {
+	out := []string{}
+	for _, p := range strings.Split(r.URL.Query().Get("checkedBy"), ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if !SubtitleProviders[p] {
+			return nil, false
+		}
+		out = append(out, p)
+	}
+	return out, true
+}
+
+// getNewestMoviesForSubtitleFallback feeds cloud-movies-subtitles-generators,
+// newest movies first: ?provider=<name> (its own name), ?checkedBy=<a>,<b>
+// (only movies all of those already checked), ?recheckSince=YYYY-MM-DD
+// (movies released since then come back even if provider checked them),
+// ?beforeDate=&beforeId= (the last row of the previous page), ?limit
+// defaults to 50, clamped to 1..500. An empty array means the end.
+func (h *Handlers) getNewestMoviesForSubtitleFallback(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit := min(max(queryInt(r, "limit", 50), 1), 500)
+	provider := q.Get("provider")
+	if provider != "" && !SubtitleProviders[provider] {
+		http.Error(w, "unknown provider", http.StatusBadRequest)
+		return
+	}
+	checkedBy, ok := checkedByParam(r)
+	if !ok {
+		http.Error(w, "unknown provider in checkedBy", http.StatusBadRequest)
+		return
+	}
+	results, err := h.svc.GetNewestMoviesForSubtitleFallback(r.Context(), provider, checkedBy,
+		q.Get("recheckSince"), q.Get("beforeDate"), q.Get("beforeId"), limit)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

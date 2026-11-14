@@ -169,6 +169,9 @@ type SubtitleCandidate struct {
 	Year             string  `json:"year"`
 	OriginalTitle    *string `json:"originalTitle"`
 	OriginalLanguage *string `json:"originalLanguage"`
+	// ReleaseDate is the full release_date ("" when missing) — the cursor
+	// of GET /get-newest-movies-for-subtitle-fallback.
+	ReleaseDate string `json:"releaseDate"`
 }
 
 // ActorLatestMovies mirrors feather.models.dtos.ActorLatestMovies — note the

@@ -125,8 +125,13 @@ func (s *Service) GetRecentMoviesForSubtitleRecheck(ctx context.Context, months 
 }
 
 // GetMoviesForSubtitleBackfill backs GET /get-movies-for-subtitle-backfill.
-func (s *Service) GetMoviesForSubtitleBackfill(ctx context.Context, after string, limit int, provider string) ([]models.SubtitleCandidate, error) {
-	return s.repo.FindMoviesForSubtitleBackfill(ctx, after, limit, provider)
+func (s *Service) GetMoviesForSubtitleBackfill(ctx context.Context, after string, limit int, provider string, checkedBy []string) ([]models.SubtitleCandidate, error) {
+	return s.repo.FindMoviesForSubtitleBackfill(ctx, after, limit, provider, checkedBy)
+}
+
+// GetNewestMoviesForSubtitleFallback backs GET /get-newest-movies-for-subtitle-fallback.
+func (s *Service) GetNewestMoviesForSubtitleFallback(ctx context.Context, provider string, checkedBy []string, recheckSince, beforeDate, beforeID string, limit int) ([]models.SubtitleCandidate, error) {
+	return s.repo.FindNewestMoviesForSubtitleFallback(ctx, provider, checkedBy, recheckSince, beforeDate, beforeID, limit)
 }
 
 // SubtitleProviders are the names POST /mark-subtitle-checked accepts.
@@ -134,6 +139,9 @@ var SubtitleProviders = map[string]bool{
 	"ZenoPlay":     true,
 	"FilmiZip":     true,
 	"VsichkiFilmi": true,
+	// cloud-subtitles-generators: native Bulgarian subtitles from
+	// OpenSubtitles/Subdl, for titles all of the above came back empty on.
+	"BgFallback": true,
 }
 
 // MarkSubtitleChecked backs POST /mark-subtitle-checked.

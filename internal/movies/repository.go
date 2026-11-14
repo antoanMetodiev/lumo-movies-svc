@@ -476,12 +476,53 @@ func scanSubtitleCandidates(rows pgx.Rows) ([]models.SubtitleCandidate, error) {
 		if err := rows.Scan(&c.TmdbID, &c.Title, &releaseDate, &c.OriginalTitle, &c.OriginalLanguage); err != nil {
 			return nil, err
 		}
-		if releaseDate != nil && len(*releaseDate) >= 4 {
-			c.Year = (*releaseDate)[:4]
+		if releaseDate != nil {
+			c.ReleaseDate = *releaseDate
+			if len(*releaseDate) >= 4 {
+				c.Year = (*releaseDate)[:4]
+			}
 		}
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// FindNewestMoviesForSubtitleFallback backs
+// GET /get-newest-movies-for-subtitle-fallback (cloud-movies-subtitles-generators):
+// one page of movies, newest release_date first, that every provider in
+// checkedBy has already checked (the scrapers, which found nothing), and
+// that provider hasn't checked yet — except movies released on or after
+// recheckSince ("" = none), which are returned even when provider already
+// checked them, since Bulgarian subtitles for new films appear late.
+// Keyset-paginated on (release_date, tmdb_id) descending: pass the last
+// row's ReleaseDate/TmdbID as beforeDate/beforeID, "" for the first page.
+// Movies without a release_date come last. One row per tmdb_id.
+func (r *Repository) FindNewestMoviesForSubtitleFallback(ctx context.Context, provider string, checkedBy []string, recheckSince, beforeDate, beforeID string, limit int) ([]models.SubtitleCandidate, error) {
+	if checkedBy == nil {
+		checkedBy = []string{}
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT t.tmdb_id, t.title, t.release_date, t.original_title, t.original_language
+		FROM (
+			SELECT DISTINCT ON (m.tmdb_id)
+			       m.tmdb_id, m.title, COALESCE(m.release_date, '') AS release_date,
+			       f.original_title, f.original_language
+			FROM movies m
+			LEFT JOIN title_facts f ON f.kind = 'movie' AND f.tmdb_id = m.tmdb_id
+			WHERE m.tmdb_id IS NOT NULL
+			  AND m.subtitle_checked_by @> $2::text[]
+			  AND ($1 = ''
+			       OR NOT ($1 = ANY(m.subtitle_checked_by))
+			       OR ($3 <> '' AND COALESCE(m.release_date, '') >= $3))
+			ORDER BY m.tmdb_id, m.created_at
+		) t
+		WHERE $5 = '' OR (t.release_date, t.tmdb_id) < ($4, $5)
+		ORDER BY t.release_date DESC, t.tmdb_id DESC
+		LIMIT $6`, provider, checkedBy, recheckSince, beforeDate, beforeID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanSubtitleCandidates(rows)
 }
 
 // FindRecentMoviesForSubtitleRecheck backs GET /get-recent-movies-for-subtitle-recheck:
@@ -519,7 +560,12 @@ func (r *Repository) FindRecentMoviesForSubtitleRecheck(ctx context.Context, sin
 // (subtitle_checked_by, see MarkSubtitleChecked) are left out; "" means no
 // filter. Like the recheck list, filtering out the ones that already have a
 // subtitle is left to the scraper, which owns that database.
-func (r *Repository) FindMoviesForSubtitleBackfill(ctx context.Context, after string, limit int, provider string) ([]models.SubtitleCandidate, error) {
+// checkedBy (may be empty) keeps only movies every one of those providers
+// has already checked.
+func (r *Repository) FindMoviesForSubtitleBackfill(ctx context.Context, after string, limit int, provider string, checkedBy []string) ([]models.SubtitleCandidate, error) {
+	if checkedBy == nil {
+		checkedBy = []string{}
+	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT DISTINCT ON (m.tmdb_id)
 		       m.tmdb_id, m.title, m.release_date, f.original_title, f.original_language
@@ -527,8 +573,9 @@ func (r *Repository) FindMoviesForSubtitleBackfill(ctx context.Context, after st
 		LEFT JOIN title_facts f ON f.kind = 'movie' AND f.tmdb_id = m.tmdb_id
 		WHERE m.tmdb_id IS NOT NULL AND m.tmdb_id > $1
 		  AND ($3 = '' OR NOT ($3 = ANY(m.subtitle_checked_by)))
+		  AND m.subtitle_checked_by @> $4::text[]
 		ORDER BY m.tmdb_id, m.created_at
-		LIMIT $2`, after, limit, provider)
+		LIMIT $2`, after, limit, provider, checkedBy)
 	if err != nil {
 		return nil, err
 	}

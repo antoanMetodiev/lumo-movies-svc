@@ -665,7 +665,7 @@ func TestFindMoviesForSubtitleBackfill_PagesByTmdbIDWithFacts(t *testing.T) {
 		t.Fatalf("insert title_facts: %v", err)
 	}
 
-	page1, err := repo.FindMoviesForSubtitleBackfill(ctx, "", 2, "")
+	page1, err := repo.FindMoviesForSubtitleBackfill(ctx, "", 2, "", nil)
 	if err != nil {
 		t.Fatalf("FindMoviesForSubtitleBackfill() error = %v", err)
 	}
@@ -680,7 +680,7 @@ func TestFindMoviesForSubtitleBackfill_PagesByTmdbIDWithFacts(t *testing.T) {
 		t.Errorf("page1[1] = %+v, want original title/language from title_facts", got)
 	}
 
-	page2, err := repo.FindMoviesForSubtitleBackfill(ctx, page1[1].TmdbID, 2, "")
+	page2, err := repo.FindMoviesForSubtitleBackfill(ctx, page1[1].TmdbID, 2, "", nil)
 	if err != nil {
 		t.Fatalf("FindMoviesForSubtitleBackfill() error = %v", err)
 	}
@@ -723,7 +723,7 @@ func TestMarkSubtitleChecked_FiltersBackfillPerProvider(t *testing.T) {
 
 	ids := func(provider string) string {
 		t.Helper()
-		got, err := repo.FindMoviesForSubtitleBackfill(ctx, "", 10, provider)
+		got, err := repo.FindMoviesForSubtitleBackfill(ctx, "", 10, provider, nil)
 		if err != nil {
 			t.Fatalf("FindMoviesForSubtitleBackfill(%q) error = %v", provider, err)
 		}
