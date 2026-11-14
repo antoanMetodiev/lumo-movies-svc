@@ -142,6 +142,9 @@ var SubtitleProviders = map[string]bool{
 	// cloud-subtitles-generators: native Bulgarian subtitles from
 	// OpenSubtitles/Subdl, for titles all of the above came back empty on.
 	"BgFallback": true,
+	// cloud-movies-subtitles-generators: Claude translation of English
+	// subtitles, for movies none of the above had Bulgarian for.
+	"HaikuMT": true,
 }
 
 // MarkSubtitleChecked backs POST /mark-subtitle-checked.
