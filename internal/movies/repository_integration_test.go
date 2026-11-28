@@ -797,3 +797,53 @@ func TestSetBgAudioMovies_FlagsExactlyTheListAndFiltersDiscover(t *testing.T) {
 		t.Errorf("DiscoverMoviesCount() = %d, want 3", all)
 	}
 }
+
+// --- CountActorWorks ---
+
+func TestCountActorWorks(t *testing.T) {
+	repo := newTestRepo(t)
+	actorRepo := actors.NewRepository(testPool)
+	ctx := context.Background()
+
+	save := func(name string, imdbID *string) uuid.UUID {
+		t.Helper()
+		a := &models.Actor{NameInRealLife: name, ImdbID: imdbID}
+		if err := actorRepo.Save(ctx, a); err != nil {
+			t.Fatalf("actor Save(%s) error = %v", name, err)
+		}
+		return a.ID
+	}
+	hardy := save("Tom Hardy", testStrp("nm7770001"))
+	hardyDup := save("Tom Hardy", testStrp("nm7770001")) // leftover duplicate row, same IMDb id
+	murphy := save("Cillian Murphy", testStrp("nm7770002"))
+	noImdb := save("Extra", nil)
+	empty := save("Extra 2", testStrp(""))
+
+	insert := func(title, url string, cast ...uuid.UUID) {
+		t.Helper()
+		if err := repo.InsertMovie(ctx, newTestMovie(title, url), cast); err != nil {
+			t.Fatalf("InsertMovie(%s) error = %v", title, err)
+		}
+	}
+	insert("CAW Dunkirk", "https://vidsrc.icu/embed/movie/7770001", hardy, murphy, noImdb)
+	insert("CAW Inception", "https://vidsrc.icu/embed/movie/7770002", hardy, murphy, empty)
+	insert("CAW Legend", "https://vidsrc.icu/embed/movie/7770003", hardyDup)
+
+	got, err := repo.CountActorWorks(ctx)
+	if err != nil {
+		t.Fatalf("CountActorWorks() error = %v", err)
+	}
+	byID := map[string]int{}
+	for _, c := range got {
+		if c.ImdbID == "" {
+			t.Errorf("CountActorWorks() returned an empty imdbId: %+v", c)
+		}
+		byID[c.ImdbID] = c.Works
+	}
+	if byID["nm7770001"] != 3 {
+		t.Errorf("Tom Hardy works = %d, want 3 (duplicate actor rows merged by imdb_id)", byID["nm7770001"])
+	}
+	if byID["nm7770002"] != 2 {
+		t.Errorf("Cillian Murphy works = %d, want 2", byID["nm7770002"])
+	}
+}
