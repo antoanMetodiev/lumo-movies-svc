@@ -108,7 +108,7 @@ func (g *GenerateService) processOneMovie(ctx context.Context, movieJSON map[str
 	if parsedDate.After(time.Now()) {
 		return
 	}
-	if parsedDate.Year() < 2000 {
+	if parsedDate.Year() < 1990 {
 		return
 	}
 	if movieRating == "0.0" {

@@ -81,7 +81,7 @@ func (s *Service) GenerateTrendingMovies(ctx context.Context) error {
 		if parsed.After(time.Now()) {
 			continue
 		}
-		if parsed.Year() < 2000 {
+		if parsed.Year() < 1990 {
 			continue
 		}
 		if movieRating == "0.0" {
