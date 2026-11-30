@@ -134,6 +134,13 @@ CREATE TABLE trending_movies (
 	logo_url            text
 );
 
+CREATE TABLE blocked_titles (
+	tmdb_id    text PRIMARY KEY,
+	title      text NOT NULL DEFAULT '',
+	reason     text NOT NULL DEFAULT '',
+	blocked_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- TMDB translations (tools/translations-backfill creates the real one).
 CREATE TABLE title_translations (
 	kind               text NOT NULL,
@@ -166,7 +173,7 @@ CREATE TABLE title_facts (
 // TRUNCATE ... CASCADE in a single statement handles FK dependencies itself.
 var allTables = []string{
 	"movie_comment_reactions", "movies_comments", "movies_images", "movies_actors",
-	"trending_movies", "movies", "actors", "title_translations", "title_facts",
+	"trending_movies", "movies", "actors", "title_translations", "title_facts", "blocked_titles",
 }
 
 // Start launches a fresh Postgres container, applies schema, and returns a

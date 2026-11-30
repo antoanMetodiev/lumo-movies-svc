@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"lumo-movies-svc/internal/blocklist"
 	"lumo-movies-svc/internal/models"
 )
 
@@ -74,6 +75,10 @@ func (r *Repository) FindByMovieID(ctx context.Context, movieID string) (*models
 func (r *Repository) Save(ctx context.Context, t *models.TrendingMovie) error {
 	if t.ID == uuid.Nil {
 		t.ID = uuid.New()
+	}
+	// A movie taken down on a copyright request stays out of the trending rows too.
+	if blocked, err := blocklist.IsBlocked(ctx, r.pool, t.MovieID); err != nil || blocked {
+		return err
 	}
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO trending_movies (id, version, title, poster_img_url, special_text, trailer_url,

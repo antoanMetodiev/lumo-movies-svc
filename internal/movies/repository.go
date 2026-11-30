@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"lumo-movies-svc/internal/blocklist"
 	"lumo-movies-svc/internal/models"
 )
 
@@ -398,6 +399,17 @@ func (r *Repository) InsertMovie(ctx context.Context, m *models.Movie, castActor
 
 	if m.ID == uuid.Nil {
 		m.ID = uuid.New()
+	}
+
+	// Taken down on a copyright request (internal/movies/takedown.go): never again.
+	if m.TmdbID != nil {
+		blocked, err := blocklist.IsBlocked(ctx, tx, *m.TmdbID)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			return blocklist.ErrBlocked
+		}
 	}
 
 	_, err = tx.Exec(ctx, `
