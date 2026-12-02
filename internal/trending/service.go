@@ -97,17 +97,17 @@ func (s *Service) GenerateTrendingMovies(ctx context.Context) error {
 		logoURL := s.getLogo(movieID)
 
 		tm := &models.TrendingMovie{
-			MovieID:         movieID,
-			Title:           title,
-			ReleaseDate:     &releaseDate,
+			MovieID:          movieID,
+			Title:            title,
+			ReleaseDate:      &releaseDate,
 			BackgroundImgURL: &backgroundIMG,
-			PosterImgURL:    posterIMG,
-			TmdbRating:      &movieRating,
-			TrailerVideoURL: trailerURL,
-			TrailerURL:      &trailerURL,
-			CreatedAt:       time.Now().UTC(),
-			SearchTag:       title,
-			Genres:          genres,
+			PosterImgURL:     posterIMG,
+			TmdbRating:       &movieRating,
+			TrailerVideoURL:  trailerURL,
+			TrailerURL:       &trailerURL,
+			CreatedAt:        time.Now().UTC(),
+			SearchTag:        title,
+			Genres:           genres,
 		}
 		if description != "" {
 			tm.Description = &description

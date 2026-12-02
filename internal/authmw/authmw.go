@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	ClerkUserIDHeader  = "X-Clerk-User-Id"
-	InternalAPIKeyHdr  = "X-Internal-Api-Key"
+	ClerkUserIDHeader = "X-Clerk-User-Id"
+	InternalAPIKeyHdr = "X-Internal-Api-Key"
 )
 
 type ctxKey struct{}
