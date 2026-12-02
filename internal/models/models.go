@@ -110,6 +110,8 @@ type Movie struct {
 	ImagesList     []MovieImage   `json:"imagesList"`
 	MovieComments  []MovieComment `json:"movieComments"`
 	TrailerURLs    []string       `json:"trailerURLs"`
+	// HasBgAudio: a Bulgarian dub plays somewhere (the details page's <title> says so).
+	HasBgAudio bool `json:"hasBgAudio"`
 }
 
 // TrendingMovie mirrors feather.models.entities.TrendingMovie.

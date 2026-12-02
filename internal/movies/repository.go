@@ -202,7 +202,7 @@ func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*models.Movie,
 
 const movieColumnsSQL = `SELECT id, version, title, poster_img_url, special_text, trailer_url,
 	search_tag, genres, description, release_date, tmdb_rating, background_img_url, created_at,
-	video_url, tmdb_id, players_checked, trailer_urls`
+	video_url, tmdb_id, players_checked, trailer_urls, COALESCE(has_bg_audio, false)`
 
 func scanMovie(row pgx.Row) (models.Movie, error) {
 	var m models.Movie
@@ -210,7 +210,7 @@ func scanMovie(row pgx.Row) (models.Movie, error) {
 	err := row.Scan(
 		&m.ID, &m.Version, &m.Title, &m.PosterImgURL, &m.SpecialText, &m.TrailerURL,
 		&m.SearchTag, &m.Genres, &m.Description, &m.ReleaseDate, &m.TmdbRating, &m.BackgroundImgURL, &m.CreatedAt,
-		&m.VideoURL, &m.TmdbID, &m.PlayersChecked, &trailerURLsRaw,
+		&m.VideoURL, &m.TmdbID, &m.PlayersChecked, &trailerURLsRaw, &m.HasBgAudio,
 	)
 	if err != nil {
 		return m, err
