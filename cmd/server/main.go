@@ -21,6 +21,7 @@ import (
 	"lumo-movies-svc/internal/blocklist"
 	"lumo-movies-svc/internal/config"
 	"lumo-movies-svc/internal/dbx"
+	"lumo-movies-svc/internal/errtrack"
 	"lumo-movies-svc/internal/i18n"
 	"lumo-movies-svc/internal/metrics"
 	"lumo-movies-svc/internal/movies"
@@ -39,6 +40,7 @@ var protectedPaths = []string{
 
 func main() {
 	cfg := config.Load()
+	defer errtrack.Init("lumo-movies-svc")()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -121,7 +123,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
-		Handler:      handler,
+		Handler:      errtrack.Middleware(handler),
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  120 * time.Second,

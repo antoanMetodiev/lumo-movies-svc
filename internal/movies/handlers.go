@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"lumo-movies-svc/internal/authmw"
+	"lumo-movies-svc/internal/errtrack"
 	"lumo-movies-svc/internal/i18n"
 )
 
@@ -135,6 +136,7 @@ func (h *Handlers) addMoviesByActor(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
 				log.Printf("addMoviesByActor(%q) panic: %v", imdbID, rec)
+				errtrack.ReportPanic("addMoviesByActor", rec)
 			}
 		}()
 		h.gen.AddMoviesByActor(ctx, imdbID)
@@ -251,6 +253,7 @@ func (h *Handlers) searchMovies(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
 				log.Printf("searchMovies(%q) panic: %v", title, rec)
+				errtrack.ReportPanic("searchMovies", rec)
 			}
 		}()
 		h.gen.SearchForMovies(ctx, title)
