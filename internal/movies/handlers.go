@@ -93,6 +93,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /get-newest-movies-for-subtitle-fallback", h.getNewestMoviesForSubtitleFallback)
 	mux.HandleFunc("POST /mark-subtitle-checked", h.markSubtitleChecked)
 	mux.HandleFunc("POST /set-bg-audio-movies", h.setBgAudioMovies)
+	mux.HandleFunc("POST /ensure-movie", h.ensureMovie)
 
 	mux.HandleFunc("DELETE /delete-movie-comment", h.deleteMovieComment)
 	mux.HandleFunc("PUT /update-movie-comment", h.updateMovieComment)
