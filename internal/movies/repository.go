@@ -45,6 +45,18 @@ func (r *Repository) GetThirtyMoviesRawData(ctx context.Context, size, offset in
 	return pgx.CollectRows(rows, scanCinemaRecordResponse)
 }
 
+// movieTitleMatchSQL is the title-search condition ($1 = the search text):
+// the English title or any translated one contains it, case-insensitively.
+// Written as a UNION so each half can use its trigram index (movies_title_index,
+// title_translations_title_trgm — see internal/dbindex); the earlier
+// "title ILIKE … OR tmdb_id IN (subquery)" form forced a full scan of both
+// tables on every search. Same rows as before (dbindex search test).
+const movieTitleMatchSQL = `id IN (
+	SELECT id FROM movies WHERE title ILIKE '%' || $1 || '%'
+	UNION
+	SELECT m.id FROM movies m JOIN title_translations t ON t.kind = 'movie' AND t.tmdb_id = m.tmdb_id
+	WHERE t.title ILIKE '%' || $1 || '%')`
+
 // FindMoviesCountByTitle mirrors
 // findMoviesCountByTitleOrSearchTagContainingIgnoreCase (which, despite the
 // name, only ever checked `title`). Like FindByTitleOrSearchTag and
@@ -52,7 +64,7 @@ func (r *Repository) GetThirtyMoviesRawData(ctx context.Context, size, offset in
 // Spanish titles in title_translations ("Генезис" finds Inception).
 func (r *Repository) FindMoviesCountByTitle(ctx context.Context, title string) (int64, error) {
 	var count int64
-	err := r.pool.QueryRow(ctx, `SELECT count(*) FROM movies WHERE (title ILIKE '%' || $1 || '%' OR tmdb_id IN (SELECT tmdb_id FROM title_translations WHERE kind = 'movie' AND title ILIKE '%' || $1 || '%'))`, title).Scan(&count)
+	err := r.pool.QueryRow(ctx, `SELECT count(*) FROM movies WHERE `+movieTitleMatchSQL, title).Scan(&count)
 	return count, err
 }
 
@@ -60,7 +72,7 @@ func (r *Repository) FindMoviesCountByTitle(ctx context.Context, title string) (
 func (r *Repository) FindByTitleOrSearchTag(ctx context.Context, title string) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_id, tmdb_rating, genres, special_text, COALESCE(has_bg_audio, false)
-		 FROM movies WHERE (title ILIKE '%' || $1 || '%' OR tmdb_id IN (SELECT tmdb_id FROM title_translations WHERE kind = 'movie' AND title ILIKE '%' || $1 || '%'))`, title)
+		 FROM movies WHERE `+movieTitleMatchSQL, title)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +111,7 @@ func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName,
 		AND ($2::text IS NULL OR m.release_date LIKE $2 || '%')
 		AND ($3::text IS NULL OR EXISTS (
 		  SELECT 1 FROM movies_actors ma JOIN actors a ON a.id = ma.actor_id
-		  WHERE ma.movie_id = m.id AND LOWER(a.name_in_real_life) LIKE LOWER('%' || $3 || '%')
+		  WHERE ma.movie_id = m.id AND a.name_in_real_life ILIKE '%' || $3 || '%'
 		))
 		AND (NOT $7 OR m.has_bg_audio)
 		ORDER BY
@@ -124,7 +136,7 @@ func (r *Repository) DiscoverMoviesCount(ctx context.Context, genre, year, actor
 		AND ($2::text IS NULL OR m.release_date LIKE $2 || '%')
 		AND ($3::text IS NULL OR EXISTS (
 		  SELECT 1 FROM movies_actors ma JOIN actors a ON a.id = ma.actor_id
-		  WHERE ma.movie_id = m.id AND LOWER(a.name_in_real_life) LIKE LOWER('%' || $3 || '%')
+		  WHERE ma.movie_id = m.id AND a.name_in_real_life ILIKE '%' || $3 || '%'
 		))
 		AND (NOT $4 OR m.has_bg_audio)`, genre, year, actorName, bgAudio).Scan(&count)
 	return count, err
@@ -295,7 +307,7 @@ func (r *Repository) FindActorLatestMovies(ctx context.Context, imdbID string) (
 func (r *Repository) SearchMoviesMatchingResults(ctx context.Context, searchTitle string, limit, offset int) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_id, tmdb_rating, genres, special_text, COALESCE(has_bg_audio, false)
-		 FROM movies WHERE (title ILIKE '%' || $1 || '%' OR tmdb_id IN (SELECT tmdb_id FROM title_translations WHERE kind = 'movie' AND title ILIKE '%' || $1 || '%')) ORDER BY title ASC LIMIT $2 OFFSET $3`, searchTitle, limit, offset)
+		 FROM movies WHERE `+movieTitleMatchSQL+` ORDER BY title ASC LIMIT $2 OFFSET $3`, searchTitle, limit, offset)
 	if err != nil {
 		return nil, err
 	}

@@ -21,6 +21,7 @@ import (
 	"lumo-movies-svc/internal/blocklist"
 	"lumo-movies-svc/internal/cachepurge"
 	"lumo-movies-svc/internal/config"
+	"lumo-movies-svc/internal/dbindex"
 	"lumo-movies-svc/internal/dbx"
 	"lumo-movies-svc/internal/errtrack"
 	"lumo-movies-svc/internal/i18n"
@@ -60,6 +61,9 @@ func main() {
 
 	// Catalog changes -> purge the site's edge cache (internal/cachepurge).
 	cachepurge.Start(ctx, pool, os.Getenv("CACHE_PURGE_URL"), cfg.InternalSecret, os.Getenv("CACHE_PURGE_DISABLED") == "true")
+
+	// The indexes the catalog queries need (internal/dbindex), in the background.
+	dbindex.Start(ctx, pool, dbindex.Movies)
 
 	shutdownMetrics, err := metrics.Start(ctx, cfg.GrafanaEnabled, cfg.GrafanaEndpoint, cfg.GrafanaAuth)
 	if err != nil {
