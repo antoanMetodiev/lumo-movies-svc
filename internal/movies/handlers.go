@@ -71,7 +71,6 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /add-movies-by-actor/{imdb_id}", h.addMoviesByActor)
 	mux.HandleFunc("GET /search-movies-matching-results/{searchTitle}", h.searchMoviesMatchingResults)
 	mux.HandleFunc("GET /actor/latest-movies/{imdb_id}", h.actorLatestMovies)
-	mux.HandleFunc("GET /actor-work-counts", h.actorWorkCounts)
 	mux.HandleFunc("GET /get-searched-movies-count", h.getSearchedMoviesCount)
 	mux.HandleFunc("GET /get-movies-by-title", h.getMoviesByTitle)
 	mux.HandleFunc("GET /get-movies-count-by-genre", h.getMoviesCountByGenre)
@@ -611,13 +610,3 @@ func (h *Handlers) getActor(w http.ResponseWriter, r *http.Request) {
 	h.tr.WriteJSON(w, r, actor)
 }
 
-// actorWorkCounts: every actor with an IMDb id and how many titles here
-// list them — for the frontend's actors sitemap (via the gateway).
-func (h *Handlers) actorWorkCounts(w http.ResponseWriter, r *http.Request) {
-	counts, err := h.svc.CountActorWorks(r.Context())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, counts)
-}
