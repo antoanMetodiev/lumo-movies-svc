@@ -25,6 +25,7 @@ import (
 	"lumo-movies-svc/internal/dbx"
 	"lumo-movies-svc/internal/errtrack"
 	"lumo-movies-svc/internal/i18n"
+	"lumo-movies-svc/internal/indexnow"
 	"lumo-movies-svc/internal/metrics"
 	"lumo-movies-svc/internal/movies"
 	"lumo-movies-svc/internal/ratings"
@@ -61,6 +62,9 @@ func main() {
 
 	// Catalog changes -> purge the site's edge cache (internal/cachepurge).
 	cachepurge.Start(ctx, pool, os.Getenv("CACHE_PURGE_URL"), cfg.InternalSecret, os.Getenv("CACHE_PURGE_DISABLED") == "true")
+
+	// New titles -> IndexNow (Bing, Yandex, …) within ~10 min; Oracle only.
+	indexnow.Start(ctx, pool, indexnow.Movies)
 
 	// The indexes the catalog queries need (internal/dbindex), in the background.
 	dbindex.Start(ctx, pool, dbindex.Movies)
