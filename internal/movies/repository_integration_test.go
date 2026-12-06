@@ -161,7 +161,7 @@ func TestInsertMovie_LinksCastActors(t *testing.T) {
 	actorRepo := actors.NewRepository(testPool)
 	ctx := context.Background()
 
-	a := &models.Actor{NameInRealLife: "Leonardo DiCaprio", ImdbID: testStrp("nm0000138")}
+	a := &models.Actor{NameInRealLife: "Leonardo DiCaprio", ImageURL: testStrp("/p.jpg"), ImdbID: testStrp("nm0000138")}
 	if err := actorRepo.Save(ctx, a); err != nil {
 		t.Fatalf("actor Save() error = %v", err)
 	}
@@ -332,7 +332,7 @@ func TestDiscoverMovies_FiltersByGenreYearAndActor(t *testing.T) {
 	actorRepo := actors.NewRepository(testPool)
 	ctx := context.Background()
 
-	nolan := &models.Actor{NameInRealLife: "Christopher Nolan Actor", ImdbID: testStrp("nm1")}
+	nolan := &models.Actor{NameInRealLife: "Christopher Nolan Actor", ImageURL: testStrp("/p.jpg"), ImdbID: testStrp("nm1")}
 	if err := actorRepo.Save(ctx, nolan); err != nil {
 		t.Fatalf("actor Save() error = %v", err)
 	}
@@ -487,7 +487,7 @@ func TestFindActorLatestMovies(t *testing.T) {
 	actorRepo := actors.NewRepository(testPool)
 	ctx := context.Background()
 
-	a := &models.Actor{NameInRealLife: "Tom Hardy", ImdbID: testStrp("nm0362766")}
+	a := &models.Actor{NameInRealLife: "Tom Hardy", ImageURL: testStrp("/p.jpg"), ImdbID: testStrp("nm0362766")}
 	if err := actorRepo.Save(ctx, a); err != nil {
 		t.Fatalf("actor Save() error = %v", err)
 	}
