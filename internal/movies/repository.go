@@ -128,6 +128,21 @@ func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName,
 	return pgx.CollectRows(rows, scanCinemaRecordResponse)
 }
 
+// MovieYears lists the release years that have at least one title, newest
+// first — the year filter's options on /movies (no empty years). release_date
+// is text (YYYY-MM-DD); rows without a usable year are left out.
+func (r *Repository) MovieYears(ctx context.Context) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT LEFT(release_date, 4) AS y FROM movies
+		WHERE release_date ~ '^[12][0-9]{3}'
+		ORDER BY y DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 func (r *Repository) DiscoverMoviesCount(ctx context.Context, genre, year, actorName *string, bgAudio bool) (int64, error) {
 	var count int64
 	err := r.pool.QueryRow(ctx, `
@@ -695,4 +710,3 @@ func (r *Repository) GetAllMoviesBasic(ctx context.Context) ([]struct {
 	}
 	return out, rows.Err()
 }
-

@@ -53,6 +53,7 @@ func strp(s string) *string { return &s }
 func newActor(name, imdbID string) *models.Actor {
 	return &models.Actor{
 		NameInRealLife: name,
+		ImageURL:       strp("/" + imdbID + ".jpg"),
 		ImdbID:         strp(imdbID),
 		Popularity:     strp("50.5"),
 	}
@@ -295,5 +296,18 @@ func TestSuggestActors_NoMatch_ReturnsEmpty(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Errorf("SuggestActors() len = %d, want 0", len(got))
+	}
+}
+
+func TestSave_RefusesActorWithoutImage(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	a := newActor("No Picture", "nm9999999")
+	a.ImageURL = nil
+	if err := repo.Save(ctx, a); err != ErrNoImage {
+		t.Fatalf("Save() error = %v, want ErrNoImage", err)
+	}
+	if got, _ := repo.FindByIMDBID(ctx, "nm9999999"); got != nil {
+		t.Fatal("an actor without a picture was saved")
 	}
 }

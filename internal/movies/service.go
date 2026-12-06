@@ -94,6 +94,11 @@ func (s *Service) GetDiscoverMovies(ctx context.Context, genre, year, actorName,
 	return s.repo.DiscoverMovies(ctx, genre, year, actorName, sort, bgAudio, size, page*size)
 }
 
+// GetMovieYears backs GET /get-movie-years.
+func (s *Service) GetMovieYears(ctx context.Context) ([]string, error) {
+	return s.repo.MovieYears(ctx)
+}
+
 func (s *Service) GetDiscoverMoviesCount(ctx context.Context, genre, year, actorName *string, bgAudio bool) (int64, error) {
 	return s.repo.DiscoverMoviesCount(ctx, genre, year, actorName, bgAudio)
 }
@@ -347,4 +352,3 @@ func (s *Service) GetReactionsForComments(ctx context.Context, commentIDs []uuid
 
 	return result, nil
 }
-
