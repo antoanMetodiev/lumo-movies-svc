@@ -30,6 +30,7 @@ import (
 	"lumo-movies-svc/internal/movies"
 	"lumo-movies-svc/internal/ratings"
 	"lumo-movies-svc/internal/reqlog"
+	"lumo-movies-svc/internal/semantic"
 	"lumo-movies-svc/internal/tmdb"
 	"lumo-movies-svc/internal/trending"
 )
@@ -84,7 +85,10 @@ func main() {
 	actorsRepo := actors.NewRepository(pool)
 	moviesRepo := movies.NewRepository(pool)
 	generateSvc := movies.NewGenerateService(tmdbClient, moviesRepo, actorsRepo)
-	moviesSvc := movies.NewService(moviesRepo, generateSvc)
+	// Search by description (internal/semantic; EMBED_URL = the embed container, Oracle only).
+	semanticSvc := semantic.New(semantic.Config{TitleTable: "movies", Kind: "movie"}, pool, os.Getenv("EMBED_URL"))
+	semanticSvc.Start(ctx)
+	moviesSvc := movies.NewService(moviesRepo, generateSvc).WithSemantic(semanticSvc)
 	translator := i18n.New(pool, "movie")
 	moviesHandlers := movies.NewHandlers(moviesSvc, generateSvc).WithTranslator(translator)
 

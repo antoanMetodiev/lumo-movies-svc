@@ -103,7 +103,7 @@ func (r *Repository) FindByGenreNextTwentyMovies(ctx context.Context, genre stri
 // including the tmdb_rating NULLIF+CAST sort trick (it's stored as text).
 // bgAudio keeps only the movies with a Bulgarian dub (has_bg_audio, see
 // SetBgAudioMovies).
-func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, bgAudio bool, size, offset int) ([]models.CinemaRecordResponse, error) {
+func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, bgAudio bool, size, offset int, ids []string) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT m.id, m.title, m.poster_img_url, m.release_date, m.video_url, m.tmdb_id, m.tmdb_rating, m.genres, m.special_text, COALESCE(m.has_bg_audio, false)
 		FROM movies m
@@ -114,13 +114,15 @@ func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName,
 		  WHERE ma.movie_id = m.id AND a.name_in_real_life ILIKE '%' || $3 || '%'
 		))
 		AND (NOT $7 OR m.has_bg_audio)
+		AND ($8::uuid[] IS NULL OR m.id = ANY($8::uuid[]))
 		ORDER BY
+		  array_position($8::uuid[], m.id) ASC NULLS LAST,
 		  CASE WHEN $4 = 'top_rated' THEN CAST(NULLIF(m.tmdb_rating, '') AS DOUBLE PRECISION) END DESC NULLS LAST,
 		  CASE WHEN $4 = 'oldest' THEN m.release_date END ASC,
 		  CASE WHEN $4 = 'newest' OR $4 IS NULL THEN m.release_date END DESC,
 		  m.created_at DESC
 		LIMIT $5 OFFSET $6`,
-		genre, year, actorName, sort, size, offset, bgAudio)
+		genre, year, actorName, sort, size, offset, bgAudio, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +145,7 @@ func (r *Repository) MovieYears(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-func (r *Repository) DiscoverMoviesCount(ctx context.Context, genre, year, actorName *string, bgAudio bool) (int64, error) {
+func (r *Repository) DiscoverMoviesCount(ctx context.Context, genre, year, actorName *string, bgAudio bool, ids []string) (int64, error) {
 	var count int64
 	err := r.pool.QueryRow(ctx, `
 		SELECT COUNT(*) FROM movies m
@@ -153,7 +155,8 @@ func (r *Repository) DiscoverMoviesCount(ctx context.Context, genre, year, actor
 		  SELECT 1 FROM movies_actors ma JOIN actors a ON a.id = ma.actor_id
 		  WHERE ma.movie_id = m.id AND a.name_in_real_life ILIKE '%' || $3 || '%'
 		))
-		AND (NOT $4 OR m.has_bg_audio)`, genre, year, actorName, bgAudio).Scan(&count)
+		AND (NOT $4 OR m.has_bg_audio)
+		AND ($5::uuid[] IS NULL OR m.id = ANY($5::uuid[]))`, genre, year, actorName, bgAudio, ids).Scan(&count)
 	return count, err
 }
 

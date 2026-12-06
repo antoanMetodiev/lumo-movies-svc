@@ -361,7 +361,7 @@ func TestDiscoverMovies_FiltersByGenreYearAndActor(t *testing.T) {
 	genre := "sci-fi"
 	year := "2010"
 	actorName := "Christopher"
-	got, err := repo.DiscoverMovies(ctx, &genre, &year, &actorName, nil, false, 20, 0)
+	got, err := repo.DiscoverMovies(ctx, &genre, &year, &actorName, nil, false, 20, 0, nil)
 	if err != nil {
 		t.Fatalf("DiscoverMovies() error = %v", err)
 	}
@@ -369,7 +369,7 @@ func TestDiscoverMovies_FiltersByGenreYearAndActor(t *testing.T) {
 		t.Errorf("DiscoverMovies(genre=sci-fi, year=2010, actor=Christopher) = %+v, want [Inception]", got)
 	}
 
-	count, err := repo.DiscoverMoviesCount(ctx, &genre, &year, &actorName, false)
+	count, err := repo.DiscoverMoviesCount(ctx, &genre, &year, &actorName, false, nil)
 	if err != nil {
 		t.Fatalf("DiscoverMoviesCount() error = %v", err)
 	}
@@ -389,7 +389,7 @@ func TestDiscoverMovies_NilFiltersMatchEverything(t *testing.T) {
 		t.Fatalf("InsertMovie() error = %v", err)
 	}
 
-	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, nil, false, 20, 0)
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, nil, false, 20, 0, nil)
 	if err != nil {
 		t.Fatalf("DiscoverMovies() error = %v", err)
 	}
@@ -415,7 +415,7 @@ func TestDiscoverMovies_SortTopRated(t *testing.T) {
 	}
 
 	sort := "top_rated"
-	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, &sort, false, 20, 0)
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, &sort, false, 20, 0, nil)
 	if err != nil {
 		t.Fatalf("DiscoverMovies() error = %v", err)
 	}
@@ -441,7 +441,7 @@ func TestDiscoverMovies_SortOldest(t *testing.T) {
 	}
 
 	sort := "oldest"
-	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, &sort, false, 20, 0)
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, &sort, false, 20, 0, nil)
 	if err != nil {
 		t.Fatalf("DiscoverMovies() error = %v", err)
 	}
@@ -773,7 +773,7 @@ func TestSetBgAudioMovies_FlagsExactlyTheListAndFiltersDiscover(t *testing.T) {
 		t.Errorf("SetBgAudioMovies() count = %d, want 1", count)
 	}
 
-	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, nil, true, 20, 0)
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, nil, true, 20, 0, nil)
 	if err != nil {
 		t.Fatalf("DiscoverMovies(bgAudio) error = %v", err)
 	}
@@ -781,7 +781,7 @@ func TestSetBgAudioMovies_FlagsExactlyTheListAndFiltersDiscover(t *testing.T) {
 		t.Errorf("DiscoverMovies(bgAudio) = %+v, want [The Housemaid]", got)
 	}
 
-	total, err := repo.DiscoverMoviesCount(ctx, nil, nil, nil, true)
+	total, err := repo.DiscoverMoviesCount(ctx, nil, nil, nil, true, nil)
 	if err != nil {
 		t.Fatalf("DiscoverMoviesCount(bgAudio) error = %v", err)
 	}
@@ -789,7 +789,7 @@ func TestSetBgAudioMovies_FlagsExactlyTheListAndFiltersDiscover(t *testing.T) {
 		t.Errorf("DiscoverMoviesCount(bgAudio) = %d, want 1", total)
 	}
 
-	all, err := repo.DiscoverMoviesCount(ctx, nil, nil, nil, false)
+	all, err := repo.DiscoverMoviesCount(ctx, nil, nil, nil, false, nil)
 	if err != nil {
 		t.Fatalf("DiscoverMoviesCount() error = %v", err)
 	}
@@ -799,3 +799,35 @@ func TestSetBgAudioMovies_FlagsExactlyTheListAndFiltersDiscover(t *testing.T) {
 }
 
 
+
+// --- search by description: the ids filter (internal/semantic ranks, SQL filters) ---
+
+func TestDiscoverMovies_IdsFilterKeepsRelevanceOrder(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	var ids []string
+	for i, title := range []string{"First", "Second", "Third"} {
+		m := newTestMovie(title, "https://vidsrc.icu/embed/movie/"+string(rune('1'+i)))
+		if err := repo.InsertMovie(ctx, m, nil); err != nil {
+			t.Fatalf("InsertMovie() error = %v", err)
+		}
+		ids = append(ids, m.ID.String())
+	}
+	// Ranked: Third, First (Second not among the closest).
+	ranked := []string{ids[2], ids[0]}
+	got, err := repo.DiscoverMovies(ctx, nil, nil, nil, nil, false, 20, 0, ranked)
+	if err != nil {
+		t.Fatalf("DiscoverMovies(ids) error = %v", err)
+	}
+	if len(got) != 2 || got[0].Title != "Third" || got[1].Title != "First" {
+		t.Fatalf("DiscoverMovies(ids) = %+v, want [Third, First]", got)
+	}
+	count, err := repo.DiscoverMoviesCount(ctx, nil, nil, nil, false, ranked)
+	if err != nil || count != 2 {
+		t.Fatalf("DiscoverMoviesCount(ids) = %d, %v; want 2", count, err)
+	}
+	// An empty ranking (nothing similar) matches nothing; nil = no filter.
+	if got, _ := repo.DiscoverMovies(ctx, nil, nil, nil, nil, false, 20, 0, []string{}); len(got) != 0 {
+		t.Fatalf("DiscoverMovies(empty ids) = %d rows, want 0", len(got))
+	}
+}

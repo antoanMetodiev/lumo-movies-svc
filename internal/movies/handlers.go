@@ -3,6 +3,7 @@ package movies
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"lumo-movies-svc/internal/authmw"
 	"lumo-movies-svc/internal/errtrack"
 	"lumo-movies-svc/internal/i18n"
+	"lumo-movies-svc/internal/semantic"
 )
 
 // Handlers mirrors MovieController + MovieCommentsController — same paths,
@@ -271,13 +273,19 @@ func (h *Handlers) getAllMoviesCount(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) discoverMovies(w http.ResponseWriter, r *http.Request) {
 	genre := optStr(r, "genre")
+	// Search by description (internal/semantic): ?about=…
+	about := semantic.CleanQuery(r.URL.Query().Get("about"))
 	year := optStr(r, "year")
 	actorName := optStr(r, "actorName")
 	sort := optStr(r, "sort")
 	page := queryInt(r, "page", 0)
 	size := queryInt(r, "size", 30)
 
-	results, err := h.svc.GetDiscoverMovies(r.Context(), genre, year, actorName, sort, bgAudioFilter(r), page, size)
+	results, err := h.svc.GetDiscoverMovies(r.Context(), genre, year, actorName, sort, bgAudioFilter(r), page, size, about)
+	if errors.Is(err, semantic.ErrUnavailable) {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -299,10 +307,16 @@ func (h *Handlers) getMovieYears(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) discoverMoviesCount(w http.ResponseWriter, r *http.Request) {
 	genre := optStr(r, "genre")
+	// Search by description (internal/semantic): ?about=…
+	about := semantic.CleanQuery(r.URL.Query().Get("about"))
 	year := optStr(r, "year")
 	actorName := optStr(r, "actorName")
 
-	count, err := h.svc.GetDiscoverMoviesCount(r.Context(), genre, year, actorName, bgAudioFilter(r))
+	count, err := h.svc.GetDiscoverMoviesCount(r.Context(), genre, year, actorName, bgAudioFilter(r), about)
+	if errors.Is(err, semantic.ErrUnavailable) {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

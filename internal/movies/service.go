@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"lumo-movies-svc/internal/models"
+	"lumo-movies-svc/internal/semantic"
 )
 
 var (
@@ -20,7 +21,31 @@ var (
 type Service struct {
 	repo *Repository
 	gen  *GenerateService
+	sem  *semantic.Service // search by description; nil = off
 }
+
+// WithSemantic turns on the "about" filter (internal/semantic).
+func (s *Service) WithSemantic(sem *semantic.Service) *Service {
+	s.sem = sem
+	return s
+}
+
+// aboutCandidates: SemanticLimit closest titles to a description, best first;
+// nil when there's no description (no filter).
+func (s *Service) aboutCandidates(ctx context.Context, about string) ([]string, error) {
+	if about == "" {
+		return nil, nil
+	}
+	ids, err := s.sem.Search(ctx, about, SemanticLimit)
+	if ids == nil && err == nil {
+		ids = []string{}
+	}
+	return ids, err
+}
+
+// SemanticLimit: how many of the closest titles a description search keeps
+// (then genre/year/... filter those, in that order).
+const SemanticLimit = 300
 
 func NewService(repo *Repository, gen *GenerateService) *Service {
 	return &Service{repo: repo, gen: gen}
@@ -90,8 +115,12 @@ func (s *Service) GetNextTwentyMoviesByGenre(ctx context.Context, genre string, 
 	return s.repo.FindByGenreNextTwentyMovies(ctx, genre, size, page*size)
 }
 
-func (s *Service) GetDiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, bgAudio bool, page, size int) ([]models.CinemaRecordResponse, error) {
-	return s.repo.DiscoverMovies(ctx, genre, year, actorName, sort, bgAudio, size, page*size)
+func (s *Service) GetDiscoverMovies(ctx context.Context, genre, year, actorName, sort *string, bgAudio bool, page, size int, about string) ([]models.CinemaRecordResponse, error) {
+	ids, err := s.aboutCandidates(ctx, about)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.DiscoverMovies(ctx, genre, year, actorName, sort, bgAudio, size, page*size, ids)
 }
 
 // GetMovieYears backs GET /get-movie-years.
@@ -99,8 +128,12 @@ func (s *Service) GetMovieYears(ctx context.Context) ([]string, error) {
 	return s.repo.MovieYears(ctx)
 }
 
-func (s *Service) GetDiscoverMoviesCount(ctx context.Context, genre, year, actorName *string, bgAudio bool) (int64, error) {
-	return s.repo.DiscoverMoviesCount(ctx, genre, year, actorName, bgAudio)
+func (s *Service) GetDiscoverMoviesCount(ctx context.Context, genre, year, actorName *string, bgAudio bool, about string) (int64, error) {
+	ids, err := s.aboutCandidates(ctx, about)
+	if err != nil {
+		return 0, err
+	}
+	return s.repo.DiscoverMoviesCount(ctx, genre, year, actorName, bgAudio, ids)
 }
 
 // SetBgAudioMovies backs POST /set-bg-audio-movies.
