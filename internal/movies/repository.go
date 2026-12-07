@@ -57,6 +57,17 @@ const movieTitleMatchSQL = `id IN (
 	SELECT m.id FROM movies m JOIN title_translations t ON t.kind = 'movie' AND t.tmdb_id = m.tmdb_id
 	WHERE t.title ILIKE '%' || $1 || '%')`
 
+// movieSearchOrderSQL ranks title-search matches ($1 = the search text): a
+// title that is exactly the search text first (any case, English or
+// translated), then the best rated (tmdb_rating is text: NULLIF+CAST), then
+// A–Z. People most likely look for the well-known titles (owner, 2026-12-07).
+const movieSearchOrderSQL = ` ORDER BY
+	(LOWER(title) = LOWER($1) OR EXISTS (
+		SELECT 1 FROM title_translations tt
+		WHERE tt.kind = 'movie' AND tt.tmdb_id = movies.tmdb_id AND LOWER(tt.title) = LOWER($1))) DESC,
+	CAST(NULLIF(tmdb_rating, '') AS DOUBLE PRECISION) DESC NULLS LAST,
+	title ASC, id ASC`
+
 // FindMoviesCountByTitle mirrors
 // findMoviesCountByTitleOrSearchTagContainingIgnoreCase (which, despite the
 // name, only ever checked `title`). Like FindByTitleOrSearchTag and
@@ -72,7 +83,7 @@ func (r *Repository) FindMoviesCountByTitle(ctx context.Context, title string) (
 func (r *Repository) FindByTitleOrSearchTag(ctx context.Context, title string) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_id, tmdb_rating, genres, special_text, COALESCE(has_bg_audio, false)
-		 FROM movies WHERE `+movieTitleMatchSQL, title)
+		 FROM movies WHERE `+movieTitleMatchSQL+movieSearchOrderSQL, title)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +127,8 @@ func (r *Repository) DiscoverMovies(ctx context.Context, genre, year, actorName,
 		AND (NOT $7 OR m.has_bg_audio)
 		AND ($8::uuid[] IS NULL OR m.id = ANY($8::uuid[]))
 		ORDER BY
+		  (array_position($8::uuid[], m.id) - 1) / `+aboutRatingBucket+` ASC NULLS LAST,
+		  CASE WHEN $8::uuid[] IS NOT NULL THEN CAST(NULLIF(m.tmdb_rating, '') AS DOUBLE PRECISION) END DESC NULLS LAST,
 		  array_position($8::uuid[], m.id) ASC NULLS LAST,
 		  CASE WHEN $4 = 'top_rated' THEN CAST(NULLIF(m.tmdb_rating, '') AS DOUBLE PRECISION) END DESC NULLS LAST,
 		  CASE WHEN $4 = 'oldest' THEN m.release_date END ASC,
@@ -325,7 +338,7 @@ func (r *Repository) FindActorLatestMovies(ctx context.Context, imdbID string) (
 func (r *Repository) SearchMoviesMatchingResults(ctx context.Context, searchTitle string, limit, offset int) ([]models.CinemaRecordResponse, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, title, poster_img_url, release_date, video_url, tmdb_id, tmdb_rating, genres, special_text, COALESCE(has_bg_audio, false)
-		 FROM movies WHERE `+movieTitleMatchSQL+` ORDER BY title ASC LIMIT $2 OFFSET $3`, searchTitle, limit, offset)
+		 FROM movies WHERE `+movieTitleMatchSQL+movieSearchOrderSQL+` LIMIT $2 OFFSET $3`, searchTitle, limit, offset)
 	if err != nil {
 		return nil, err
 	}
