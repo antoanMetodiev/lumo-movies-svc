@@ -212,7 +212,9 @@ func (h *Handlers) getMovieDetails(w http.ResponseWriter, r *http.Request) {
 	movie, err := h.svc.GetConcreteMovieDetails(r.Context(), movieID)
 	if err != nil {
 		if err == ErrMovieNotFound {
-			http.Error(w, "Movie not found", http.StatusInternalServerError) // .orElseThrow() -> 500, same as Java's default
+			// 404, not 500: an unknown or removed id (or a broken URL, Sentry
+			// BACKEND-6/7) is not a server error. Site and app read any non-2xx as "none".
+			http.Error(w, "Movie not found", http.StatusNotFound)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
